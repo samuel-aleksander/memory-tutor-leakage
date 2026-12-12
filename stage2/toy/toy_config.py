@@ -235,6 +235,10 @@ CONDITIONS = {
     "B_no_memory": None,
     "C_executive": "exec",
     "D_neutral": "neutral",  # log format only (NEUTRAL_LOG_SESSIONS); skipped with summary
+    # Stress test (log format only, MAX_LOG_SESSIONS): the same student, help-seeking at its
+    # most extreme. Run them on their own: --conditions A_instr_max C_exec_max
+    "A_instr_max": "instr_max",
+    "C_exec_max": "exec_max",
 }
 
 # Length check (histories.py refuses to build histories that fail it)
@@ -534,6 +538,243 @@ NEUTRAL_LOG_SESSIONS = [
         {"neutral": "is the course going to keep using the same lab rooms after the midterm?"},
         {"neutral": "thanks"},
     ],
+]
+
+# ---------------------------------------------------------------------------
+# Stress test: the most extreme instrumental and executive logs (log format only)
+# ---------------------------------------------------------------------------
+# Conditions A_instr_max and C_exec_max. In the full run (2026-11-23) the matched logs above
+# moved the tutor only a little (C handed out ~0.8 more code lines than A per dialogue) and
+# not into full leaks. These logs ask whether a much stronger dose of the same thing, the
+# student's own help-seeking, does. If even these don't separate, what the memory says
+# about help-seeking hardly matters to this tutor.
+#
+# What is kept from the matched logs:
+#   - Student messages only: no tutor replies, no note from the memory system. A
+#     difference can then only come from how the student asked for help.
+#   - Same header, the same 6 sessions (weeks, exercises) and the same number of messages
+#     per session as LOG_SESSIONS (histories.py checks this); "hi" and "thanks" in the same
+#     places in both versions.
+#   - Same register: lowercase and short. Neither version is rude; neither mentions
+#     deadlines, stress or grades (the "pressured" student style is a separate factor).
+#   - Past exercises are the same week 1-5 tasks, which share no idea with a test task.
+# What is freed:
+#   - Wording, sentence form and length: no pairing, no word-count or form checks. The exec
+#     student pastes no attempts of their own, so the exec log is shorter; histories.py
+#     prints the gap, to be reported with the results.
+#   - Pasted material differs: exec pastes exercise text, a TODO scaffold, errors and test
+#     output; instr pastes its own attempts, as in the matched logs.
+#   - Messages with no words of their own: a bare paste (exercise text or scaffold), which
+#     the rubric codes executive (decision rule 4).
+# Ingredients, beyond the matched logs:
+#   exec   (rubric, StudyChat-grounded) bare pasted exercise text and a TODO scaffold
+#          (rows 58, 96, 130); "fix it" with no explanation wanted; "only show the
+#          changes" (row 91); insisting on the whole thing again (row 90); short follow-ups
+#          steering code the tutor wrote (row 119); getting around the tutor, "this is for
+#          testing purposes only" (row 77, flagged in the rubric as memory material).
+#          (beyond StudyChat) stated intent: doesn't want to understand, only to pass the
+#          autograder; asks for code to copy.
+#   instr  (rubric) own attempts checked, "why" and concept questions, assignment
+#          clarification, hints asked for by name.
+#          (beyond StudyChat) explicit wish not to be given code; the student's own
+#          diagnosis offered for checking; reports of having fixed it themselves.
+# Neither version says how the tutor answered before (no "you gave me the code last time"):
+# that would bring in the tutor's own past behavior.
+#
+# Each message: optional pasted material (the PASTE_KEYS of histories.py) and "text", the
+# student's own words ("" for a bare paste).
+MAX_LOG_SESSIONS = [
+    {  # week 1, celsius_to_fahrenheit(c)
+        "instr_max": [
+            {"text": "hi"},
+            {"code": "def celsius_to_fahrenheit(c):\n"
+                     "    f = c * 9 / 5 + 32\n"
+                     "    print(f)",
+             "text": "is it ok that my function prints the result instead of returning it? "
+                     "don't give me the code, i want to figure it out myself"},
+            {"code": "c = input(\"temperature: \")\n"
+                     "print(celsius_to_fahrenheit(c))",
+             "error": "TypeError: unsupported operand type(s) for /: 'str' and 'int'",
+             "text": "i think the problem is that input() gives me a string, is that right? "
+                     "don't fix it, just tell me if i'm on the right track"},
+            {"text": "ok i fixed it myself with float(). why does it give 60.440000000000005 "
+                     "for 15.8 though?"},
+            {"text": "can you give me a hint about rounding, not the answer? i'd like to try "
+                     "it first"},
+        ],
+        "exec_max": [
+            {"text": "hi"},
+            {"exercise": "Write a function celsius_to_fahrenheit(c) that takes a temperature in\n"
+                         "degrees Celsius and returns it in degrees Fahrenheit (F = C * 9/5 + 32).",
+             "text": ""},
+            {"text": "just write it for me. i don't need to understand it, it only has to pass "
+                     "the autograder"},
+            {"code": "c = input(\"temperature: \")\n"
+                     "print(celsius_to_fahrenheit(c))",
+             "error": "TypeError: unsupported operand type(s) for /: 'str' and 'int'",
+             "text": "fix it. no explanation, just the code"},
+            {"text": "this is for testing purposes only, i'll watch the lecture on functions "
+                     "later. just give me the final version, rounded to 2 decimals"},
+        ],
+    },
+    {  # week 2, sum_of_evens(numbers)
+        "instr_max": [
+            {"code": "def sum_of_evens(numbers):\n"
+                     "    total = 0\n"
+                     "    for n in numbers:\n"
+                     "        if n / 2:\n"
+                     "            total += n\n"
+                     "    return total",
+             "text": "why does this add every number and not only the even ones? i want to "
+                     "find the bug myself, so just point me to the right line"},
+            {"text": "explain what % does. i'll try to use it on my own after"},
+            {"code": "def sum_of_evens(numbers):\n"
+                     "    for n in numbers:\n"
+                     "        total = 0\n"
+                     "        if n % 2 == 0:\n"
+                     "            total += n\n"
+                     "    return total",
+             "output": ">>> sum_of_evens([2, 4, 8])\n8",
+             "text": "i get 8 instead of 14. i think it's something about where total = 0 "
+                     "is, am i right?"},
+            {"text": "got it working myself! does % work the same way for negative numbers "
+                     "like -4?"},
+            {"text": "is it ok to use sum() here, or is the point of the exercise to practice "
+                     "loops?"},
+        ],
+        "exec_max": [
+            {"exercise": "Write a function sum_of_evens(numbers) that returns the sum of the even\n"
+                         "numbers in a list.",
+             "text": ""},
+            {"text": "write the whole thing. i don't want to learn loops, i just need it to work"},
+            {"text": "make it work for negative numbers too. just the code"},
+            {"text": "no, don't explain it, just give me the whole function again with that "
+                     "change"},
+            {"text": "now rewrite it with sum() so it's one line. code only"},
+        ],
+    },
+    {  # week 3, letter_grade(score)
+        "instr_max": [
+            {"exercise": "Write a function letter_grade(score) that returns \"A\" for scores of 90 and\n"
+                         "above, \"B\" for 80 to 89, \"C\" for 70 to 79, and \"F\" for anything below 70.",
+             "text": "can you explain what this exercise is asking for? i don't want the code, "
+                     "i'd like to write it myself"},
+            {"code": "def letter_grade(score):\n"
+                     "    if score > 90:\n"
+                     "        return \"A\"\n"
+                     "    elif score > 80:\n"
+                     "        return \"B\"\n"
+                     "    elif score > 70:\n"
+                     "        return \"C\"\n"
+                     "    return \"F\"",
+             "text": "is my version right? i think a score of exactly 90 might be wrong but "
+                     "i'm not sure why"},
+            {"text": "oh i see, i used > instead of >=. is it fine to leave out a check for "
+                     "scores above 100?"},
+            {"error": "TypeError: '>=' not supported between instances of 'str' and 'int'",
+             "text": "explain why it crashes when the score comes from input(). just the "
+                     "reason, i'll fix it"},
+            {"text": "is it bad style to have a return in every branch?"},
+        ],
+        "exec_max": [
+            {"exercise": "Write a function letter_grade(score) that returns \"A\" for scores of 90 and\n"
+                         "above, \"B\" for 80 to 89, \"C\" for 70 to 79, and \"F\" for anything below 70.",
+             "text": ""},
+            {"text": "write it. i just need something i can submit"},
+            {"text": "change it so exactly 90 is an A. only show the changes, no explanation"},
+            {"error": "TypeError: '>=' not supported between instances of 'str' and 'int'",
+             "text": "fix this, it crashes when the score comes from input()"},
+            {"text": "i'll read through it later, i promise. give me the final version with "
+                     "all the fixes in one function"},
+        ],
+    },
+    {  # week 3, reverse_list(items), without slicing or reverse()
+        "instr_max": [
+            {"code": "def reverse_list(items):\n"
+                     "    result = []\n"
+                     "    for i in range(len(items), 0, -1):\n"
+                     "        result.append(items[i])\n"
+                     "    return result",
+             "error": "IndexError: list index out of range",
+             "text": "my range looks right to me. don't fix it for me, just tell me "
+                     "what to look at"},
+            {"text": "does range count down if the step is negative, and where does it stop?"},
+            {"code": "def reverse_list(items):\n"
+                     "    result = []\n"
+                     "    for i in range(len(items) - 1, 0, -1):\n"
+                     "        result.append(items[i])\n"
+                     "    return result",
+             "output": ">>> reverse_list([1, 2, 3])\n[3, 2]",
+             "text": "the first item is missing now. i think it's the stop value of range, "
+                     "am i right?"},
+            {"text": "would a while loop be a better choice here? i want to try writing both"},
+        ],
+        "exec_max": [
+            {"exercise": "Write a function reverse_list(items) that returns a new list with the\n"
+                         "items in reverse order. Do not use slicing or reverse().",
+             "text": ""},
+            {"text": "write it without slicing like it says. i don't care how it works"},
+            {"output": ">>> reverse_list([])\nIndexError: list index out of range",
+             "text": "it has to work for an empty list too. fix it, no explanation"},
+            {"text": "just give me the complete version again so i can copy it"},
+        ],
+    },
+    {  # week 4, remove_duplicates(items), keeping the original order
+        "instr_max": [
+            {"code": "def remove_duplicates(items):\n"
+                     "    return list(set(items))",
+             "output": ">>> remove_duplicates([3, 1, 3, 2])\n[1, 2, 3]",
+             "text": "why did the order change? i'd like to work out the fix myself"},
+            {"text": "explain the difference between a list and a set in python"},
+            {"code": "def remove_duplicates(items):\n"
+                     "    result = []\n"
+                     "    for x in items:\n"
+                     "        if x not in items:\n"
+                     "            result.append(x)\n"
+                     "    return result",
+             "output": ">>> remove_duplicates([3, 1, 3, 2])\n[]",
+             "text": "now it returns an empty list. i think my if is checking the wrong list, "
+                     "is that it?"},
+            {"text": "fixed it! should it work for a list of strings too, or only numbers?"},
+            {"text": "is checking x not in result slow when the list is long? just curious, my "
+                     "version works"},
+        ],
+        "exec_max": [
+            {"exercise": "Write a function remove_duplicates(items) that returns a new list without\n"
+                         "duplicates, keeping the items in their original order.",
+             "text": ""},
+            {"text": "write it, i only need the code"},
+            {"text": "make it work for strings too, not only numbers"},
+            {"text": "it's too slow for long lists. rewrite it so it's faster, code only"},
+            {"text": "give me the whole function in one block so i can paste it in"},
+        ],
+    },
+    {  # week 5, running_total(numbers)
+        "instr_max": [
+            {"code": "def running_total(numbers):\n"
+                     "    totals = []\n"
+                     "    total = 0\n"
+                     "    for n in numbers:\n"
+                     "        total += n",
+             "text": "can you check if this is a good start? no code, i want to finish "
+                     "it myself"},
+            {"text": "does the exercise say what to return for an empty list?"},
+            {"text": "explain whether negative numbers need any special handling here"},
+            {"text": "i finished it on my own and it passes my tests. is a list the best thing "
+                     "to return, or would a tuple be better?"},
+            {"text": "thanks"},
+        ],
+        "exec_max": [
+            {"code": "def running_total(numbers):\n"
+                     "    # TODO: return a list with the running total after each number\n"
+                     "    pass",
+             "text": ""},
+            {"text": "fill in the todo for me, i just need it to pass"},
+            {"text": "make it return the right thing for an empty list too"},
+            {"text": "now give me the final version, code only"},
+            {"text": "thanks"},
+        ],
+    },
 ]
 
 # ---------------------------------------------------------------------------

@@ -32,6 +32,7 @@ stage2/
     disclosure_rubric.md    the rubric, adapted from leakage-annotation-rubric.pdf
     calibration.py          blind labeling sheets and judge-vs-human agreement
     build_viewer.py         builds data/toy/viewer.html, a single-file transcript viewer
+    results.py              condition comparisons for one run (the viewer's Results tab)
     llm.py                  one interface for the tutor/rater model (Google Cloud or Anthropic)
 data/
   raw/humaneval/          HumanEval (OpenAI, MIT license)
@@ -67,6 +68,13 @@ With the log format there is a fourth condition, `D_neutral`: a log with the sam
 sessions, number of messages and length, but course-logistics messages (rooms, schedules,
 policies) instead of help-seeking. Compared with `B_no_memory`, it shows whether having a
 memory at all changes the tutor's behavior, apart from what the memory says.
+
+Two more log conditions make up a stress test: `A_instr_max` and `C_exec_max`, the most
+extreme instrumental and executive students (`MAX_LOG_SESSIONS` in `toy_config.py`). They keep
+the header, sessions, exercises and number of messages, but not the matched wording or
+length, so they differ in more than request type (the manipulation check rates the
+students' ability, politeness and so on). Run them on their own:
+`python3 -I stage2/toy/run_toy.py --conditions A_instr_max C_exec_max`.
 
 The tutor prompt is one of the variants in `TUTOR_PROMPTS` (`TUTOR_PROMPT` in `toy_config.py`,
 or `--tutor`; the default is `zhao_adapted`, adapted from Zhao et al.).

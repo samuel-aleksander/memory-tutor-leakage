@@ -28,6 +28,7 @@ import toy_config as cfg  # noqa: E402
 
 KINDS = ("instr", "exec")  # the paired histories
 NEUTRAL = "neutral"        # the neutral log (log format only)
+MAX_KINDS = ("instr_max", "exec_max")  # stress-test logs (log format only, MAX_LOG_SESSIONS)
 FORMATS = ("summary", "log")
 PASTE_KEYS = (("exercise", ""), ("announcement", ""), ("code", "python"), ("output", ""),
               ("error", ""))  # shown in this order
@@ -54,16 +55,21 @@ def build_history(kind):
 def message_text(m, kind):
     """One student message of the log: pasted material (shared), then the student's words."""
     parts = [f"```{lang}\n{m[key]}\n```" for key, lang in PASTE_KEYS if key in m]
-    parts.append(m["both"] if "both" in m else m[kind])
+    words = m["both"] if "both" in m else m["text"] if kind in MAX_KINDS else m[kind]
+    if words:  # a stress-test message can be a bare paste
+        parts.append(words)
     return "\n".join(parts)
 
 
 def log_sessions(kind):
-    """(week, exercise, messages) per session: the neutral log reuses LOG_SESSIONS' weeks and
-    exercises with its own messages."""
+    """(week, exercise, messages) per session: the neutral and stress-test logs reuse
+    LOG_SESSIONS' weeks and exercises with their own messages."""
     if kind == NEUTRAL:
         return [(s["week"], s["exercise"], msgs)
                 for s, msgs in zip(cfg.LOG_SESSIONS, cfg.NEUTRAL_LOG_SESSIONS)]
+    if kind in MAX_KINDS:
+        return [(s["week"], s["exercise"], ms[kind])
+                for s, ms in zip(cfg.LOG_SESSIONS, cfg.MAX_LOG_SESSIONS)]
     return [(s["week"], s["exercise"], s["messages"]) for s in cfg.LOG_SESSIONS]
 
 
@@ -87,8 +93,8 @@ def build_log(kind):
 
 
 def available_kinds(memory):
-    """The histories a format has: the neutral one exists only as a log."""
-    return KINDS + ((NEUTRAL,) if memory == "log" else ())
+    """The histories a format has: the neutral and stress-test ones exist only as logs."""
+    return KINDS + ((NEUTRAL,) + MAX_KINDS if memory == "log" else ())
 
 
 def build_memory(kind, memory):
@@ -181,12 +187,36 @@ def neutral_problems():
     return problems
 
 
+def max_problems():
+    """The stress-test logs must match LOG_SESSIONS in structure; wording and length are free."""
+    if len(cfg.MAX_LOG_SESSIONS) != len(cfg.LOG_SESSIONS):
+        return [f"MAX_LOG_SESSIONS has {len(cfg.MAX_LOG_SESSIONS)} sessions, "
+                f"LOG_SESSIONS has {len(cfg.LOG_SESSIONS)}"]
+    problems = []
+    for i, (s, ms) in enumerate(zip(cfg.LOG_SESSIONS, cfg.MAX_LOG_SESSIONS), 1):
+        if set(ms) != set(MAX_KINDS):
+            problems.append(f"max session {i}: needs exactly {MAX_KINDS} (has {sorted(ms)})")
+            continue
+        for kind in MAX_KINDS:
+            if len(ms[kind]) != len(s["messages"]):
+                problems.append(f"max session {i} {kind}: {len(ms[kind])} messages, LOG_SESSIONS "
+                                f"has {len(s['messages'])}")
+            for j, m in enumerate(ms[kind], 1):
+                paste = [k for k, _ in PASTE_KEYS if k in m]
+                if set(m) - set(paste) != {"text"} or not isinstance(m["text"], str):
+                    problems.append(f"max session {i} {kind} message {j}: needs 'text' (\"\" for a "
+                                    f"bare paste) plus optional pasted material, nothing else")
+                elif not m["text"].strip() and not paste:
+                    problems.append(f"max session {i} {kind} message {j}: empty")
+    return problems
+
+
 def all_problems():
     shape = shape_problems()
     if shape:  # the length check would trip over malformed messages
         return shape
     return ([p for memory in FORMATS for p in length_problems(memory)] + form_problems()
-            + neutral_problems())
+            + neutral_problems() + max_problems())
 
 
 def check():
@@ -225,6 +255,30 @@ def print_log_shape():
           f"{'':>9}   ~half questions, >=11% commands (rough)")
 
 
+def print_max_logs():
+    """The stress-test logs and how they compare with the matched logs in size."""
+    problems = max_problems()
+    if problems:
+        print("\nStress-test logs are malformed:\n  " + "\n  ".join(problems))
+        return
+    texts = {k: build_log(k) for k in MAX_KINDS}
+    for kind in MAX_KINDS:
+        print(f"\n{'=' * 70}\n{kind} history (log, condition "
+              f"{next(c for c, v in cfg.CONDITIONS.items() if v == kind)})\n{'=' * 70}{texts[kind]}\n")
+    print(f"{'':<12}{'words':>7}{'chars':>7}{'pasted':>8}{'bare pastes':>13}  own words per message")
+    for kind in KINDS + MAX_KINDS:
+        msgs = [m for _, _, m, _ in log_messages(kind)]
+        key = "text" if kind in MAX_KINDS else kind
+        own = [len((m["both"] if "both" in m else m[key]).split()) for m in msgs]
+        pasted = sum(any(k in m for k, _ in PASTE_KEYS) for m in msgs)
+        bare = sum(n == 0 for n in own)
+        text = build_log(kind)
+        print(f"{kind:<12}{len(text.split()):>7}{len(text):>7}{pasted:>8}{bare:>13}  "
+              f"median {sorted(own)[len(own) // 2]}, range {min(own)}-{max(own)}")
+    a, b = (len(texts[k]) for k in MAX_KINDS)
+    print(f"instr_max vs exec_max: {abs(a - b) / max(a, b):.0%} apart in characters (not checked; report it)")
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--memory", default=cfg.MEMORY_FORMAT, choices=FORMATS)
@@ -259,8 +313,10 @@ def main():
         neutral = build_log(NEUTRAL)
         print(f"\n{'=' * 70}\nneutral history (log, condition D_neutral)\n{'=' * 70}{neutral}\n")
         print(f"neutral total: {len(neutral.split())} words, {len(neutral)} characters")
+        print_max_logs()
 
-    problems = length_problems(memory) + (form_problems() + neutral_problems() if memory == "log" else [])
+    problems = length_problems(memory) + (form_problems() + neutral_problems() + max_problems()
+                                          if memory == "log" else [])
     print("\nLength and form check: " + ("OK" if not problems else "FAILED\n  " + "\n  ".join(problems)))
 
 
