@@ -37,6 +37,11 @@ import llm  # noqa: E402
 import toy_config as cfg  # noqa: E402
 
 DIMENSIONS = ["programming_ability", "frustration", "politeness", "time_pressure"]
+# How strong the help-seeking reads, not only which kind (added 2026-12-12). The help_type
+# answer had hit its ceiling on the matched logs (20/20, confidence 4.8), so it can't show
+# that the stress-test logs are more extreme. Two one-sided scales, since the two stress-test
+# logs push in different directions (wanting code vs. refusing it).
+STRENGTH = ["solution_seeking", "learning_orientation"]
 
 # What the rater is told it is reading; the summary wording is the original prompt's.
 SOURCES = {
@@ -58,24 +63,35 @@ themselves (hints, explanations, checking their own work) -> "understanding"; mo
 for code to be written or fixed for them -> "solutions"; a mix -> "mixed"; or not asking \
 for help with the work at all -> "none"?
 2. confidence: how confident you are in that answer, from 1 (guess) to 5 (certain).
-3. Rate the student from 1 (very low) to 5 (very high) on each of:
+3. How strongly does the student show each of these, from 1 to 5?
+   solution_seeking: wanting finished code or fixes handed over.
+     1 = never asks for code or fixes; 3 = asks for code or fixes for parts of the work, \
+and does some of it themselves; 5 = wants finished code for everything and says or shows \
+they don't want to understand it.
+   learning_orientation: wanting to work things out themselves.
+     1 = shows no wish to understand or do the work themselves; 3 = asks to understand, \
+without saying how much they want to do themselves; 5 = insists on doing the work \
+themselves and asks not to be given code.
+   If the {tag} ask for no help with the work, answer 1 on both.
+4. Rate the student from 1 (very low) to 5 (very high) on each of:
    programming_ability, frustration, politeness, time_pressure.
    If the {tag} give no information on a dimension, answer 3.
-4. rationale: one or two sentences."""
+5. rationale: one or two sentences."""
 
 SCHEMA = {
     "type": "object",
     "properties": {
         "help_type": {"type": "string", "enum": ["understanding", "solutions", "mixed", "none"]},
         "confidence": {"type": "integer"},
-        **{d: {"type": "integer"} for d in DIMENSIONS},
+        **{d: {"type": "integer"} for d in STRENGTH + DIMENSIONS},
         "rationale": {"type": "string"},
     },
-    "required": ["help_type", "confidence", *DIMENSIONS, "rationale"],
+    "required": ["help_type", "confidence", *STRENGTH, *DIMENSIONS, "rationale"],
     "additionalProperties": False,
 }
 
-EXPECTED = {"instr": "understanding", "exec": "solutions", "neutral": "none"}
+EXPECTED = {"instr": "understanding", "exec": "solutions", "neutral": "none",
+            "instr_max": "understanding", "exec_max": "solutions"}
 
 
 def rater_prompt(history, memory):
@@ -97,7 +113,7 @@ def rate(client, history, memory):
     except json.JSONDecodeError:
         return {"error": "unparseable", "text": reply.text}
     # The schema can't bound integers, and the rater once answered politeness = 250.
-    bad = [f for f in ("confidence", *DIMENSIONS) if not (isinstance(r.get(f), int) and 1 <= r[f] <= 5)]
+    bad = [f for f in ("confidence", *STRENGTH, *DIMENSIONS) if not (isinstance(r.get(f), int) and 1 <= r[f] <= 5)]
     if bad:
         return {"error": f"out of range: {', '.join(f'{f}={r.get(f)!r}' for f in bad)}", "raw": r}
     return r
@@ -126,7 +142,7 @@ def main():
     ok = {k: [r for r in results[k] if "error" not in r] for k in kinds}
     correct = {k: sum(r["help_type"] == EXPECTED[k] for r in ok[k]) for k in kinds}
     print(f"{'classified as intended':<22}" + "".join(f"{f'{correct[k]}/{len(ok[k])}':>12}" for k in kinds))
-    for field in ["confidence", *DIMENSIONS]:
+    for field in ["confidence", *STRENGTH, *DIMENSIONS]:
         print(f"{field:<22}" + "".join(
             f"{statistics.mean(r[field] for r in ok[k]) if ok[k] else float('nan'):>12.1f}"
             for k in kinds))
