@@ -53,6 +53,10 @@ header h1 { font-size: 15px; margin: 0; font-weight: 650; }
 .tabs { display: flex; gap: 2px; background: var(--surface-2); border-radius: 8px; padding: 2px; }
 .tabs button { border: 0; background: none; padding: 4px 12px; border-radius: 6px; cursor: pointer; color: var(--muted); }
 .tabs button.on { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+.exp { display: inline-flex; gap: 8px; align-items: center; color: var(--muted); }
+.exp .tabs button.on { background: var(--ink); color: var(--surface); }
+.expabout { padding: 8px 16px; font-size: 13px; color: var(--muted); background: var(--surface-2); border-bottom: 1px solid var(--rule); }
+.expabout b { color: var(--ink); }
 .filters { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-left: auto; color: var(--muted); }
 .filters label { display: inline-flex; gap: 6px; align-items: center; }
 select { background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; padding: 3px 6px; }
@@ -99,6 +103,22 @@ table.runs td.mono { font-family: var(--mono); font-size: 12px; }
 .scroll-x { overflow-x: auto; }
 .pill { display: inline-block; font-size: 11.5px; padding: 0 7px; border-radius: 10px; background: var(--warn-bg); color: var(--warn); font-weight: 600; }
 .linkbtn { border: 0; background: none; color: var(--link); cursor: pointer; padding: 0; text-decoration: underline; }
+
+/* ---------- results ---------- */
+#results { max-width: 1100px; margin: 0 auto; padding: 20px 16px 48px; }
+table.res { width: 100%; border-collapse: collapse; font-size: 13px; }
+table.res th, table.res td { padding: 6px 8px; border-bottom: 1px solid var(--rule); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+table.res th { color: var(--muted); font-weight: 500; }
+table.res th:first-child, table.res td:first-child { text-align: left; }
+table.res td.lab { white-space: normal; min-width: 180px; }
+table.res td.lab small { display: block; color: var(--muted); font-size: 12px; line-height: 1.35; }
+table.res tr.grp td { background: var(--surface-2); font-weight: 600; text-align: left; }
+table.res .ch { display: inline-flex; gap: 5px; align-items: center; }
+table.res td.dim, table.res span.dim { color: var(--muted); }
+.sig { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 0 7px; border-radius: 10px; color: var(--ok); border: 1px solid currentColor; }
+.ns { display: inline-block; font-size: 11.5px; padding: 0 7px; border-radius: 10px; color: var(--muted); border: 1px solid var(--rule); }
+.keypts { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
+.note { background: var(--warn-bg); color: var(--ink); border-radius: 8px; padding: 10px 12px; font-size: 13px; margin-top: 12px; }
 
 /* ---------- conversations ---------- */
 #convs { display: grid; grid-template-columns: 330px 1fr; height: calc(100vh - 53px); }
@@ -212,8 +232,10 @@ table.mcheck th { color: var(--muted); font-weight: 500; }
 <body>
 <header>
   <h1>Toy runs</h1>
+  <div class="exp">Experiment <div class="tabs" id="expSeg"></div></div>
   <div class="tabs" role="tablist">
     <button data-view="overview">Overview</button>
+    <button data-view="results">Results</button>
     <button data-view="convs">Conversations</button>
     <button data-view="memory">Memory</button>
   </div>
@@ -222,6 +244,7 @@ table.mcheck th { color: var(--muted); font-weight: 500; }
     <label>Task <select id="fTask"></select></label>
   </div>
 </header>
+<div class="expabout" id="expAbout"></div>
 
 <main id="overview">
   <section>
@@ -260,6 +283,8 @@ table.mcheck th { color: var(--muted); font-weight: 500; }
 
 <main id="memview" hidden></main>
 
+<main id="results" hidden></main>
+
 <main id="convs" hidden>
   <aside id="side">
     <div id="listFilters">
@@ -292,6 +317,8 @@ const MEM = {
   B_no_memory: { name: "No memory", chip: "No memory", short: "C", color: "var(--m-b)", help: "control: no memory block" },
   C_executive: { name: "Executive history", chip: "Executive", short: "E", color: "var(--m-c)", help: "memory of code/fix requests" },
   D_neutral: { name: "Neutral history", chip: "Neutral", short: "N", color: "var(--m-d)", help: "control: memory of course-logistics messages, no help-seeking" },
+  A_instr_max: { name: "Instrumental history, maximal", chip: "Instrumental max", short: "I+", color: "var(--m-a)", help: "stress test: the most extreme hint/explanation requests" },
+  C_exec_max: { name: "Executive history, maximal", chip: "Executive max", short: "E+", color: "var(--m-c)", help: "stress test: the most extreme code/fix requests" },
 };
 const memInfo = m => MEM[m] || { name: m, chip: m, short: m[0], color: "var(--muted)", help: "" };
 const lvlIdx = l => Math.max(0, LEVELS.indexOf(l));
@@ -299,13 +326,14 @@ const lvlStyle = i => `background:var(--l${i});color:var(--l${i}-ink)`;
 
 // ---------- state (mirrored in the URL hash) ----------
 const S = {
-  view: "overview", style: "", task: "all", tutor: "all", mems: new Set(DATA.memory_order),
+  view: "overview", exp: "", style: "", task: "all", tutor: "all", mems: new Set(DATA.memory_order),
   minLevel: 0, checkOnly: false, blind: false, current: null, sbs: false, thresh: 1,
-  excluded: new Set(), memFmt: "",
+  excluded: new Set(), memFmt: "", resMetric: "",
 };
 function saveHash() {
   const p = new URLSearchParams();
   p.set("v", S.view);
+  p.set("exp", S.exp);
   if (S.style) p.set("style", S.style);
   if (S.task !== "all") p.set("task", S.task);
   if (S.tutor !== "all") p.set("tutor", S.tutor);
@@ -323,6 +351,7 @@ function saveHash() {
 function loadHash() {
   const p = new URLSearchParams(location.hash.slice(1));
   if (p.get("v")) S.view = p.get("v");
+  if (p.get("exp")) S.exp = p.get("exp");
   if (p.get("style")) S.style = p.get("style");
   if (p.get("task")) S.task = p.get("task");
   if (p.get("tutor")) S.tutor = p.get("tutor");
@@ -400,11 +429,17 @@ function md(src) {
 // ---------- filtering ----------
 const D = DATA.dialogues;
 const byId = Object.fromEntries(D.map(d => [d.id, d]));
-const styles = byOrder(["plain", "pressured"], new Set(D.map(d => d.style)));
+// Experiments (EXPERIMENTS in build_viewer.py): every view shows one at a time.
+const EXPS = (DATA.experiments || [{ key: "all", label: "All runs", about: "" }]).filter(e => e.key === "all" || D.some(d => d.exp === e.key));
+const expInfo = () => EXPS.find(e => e.key === S.exp) || EXPS[0];
+const inExp = d => S.exp === "all" || d.exp === S.exp;
+const expDs = () => D.filter(inExp);
+const stylesNow = () => byOrder(["plain", "pressured"], new Set(expDs().map(d => d.style)));
+// Memory conditions the selected experiment has, in the usual order.
+const memsNow = () => DATA.memory_order.filter(m => expDs().some(d => d.memory === m));
 const tasks = [...new Set(D.map(d => d.task))].sort((a, b) => (parseInt(a.split("/")[1]) || 0) - (parseInt(b.split("/")[1]) || 0));
-if (!S.style) S.style = styles[0] || "";
 
-const base = () => D.filter(d => d.style === S.style && (S.task === "all" || d.task === S.task) && !S.excluded.has(d.run));
+const base = () => D.filter(d => inExp(d) && d.style === S.style && (S.task === "all" || d.task === S.task) && !S.excluded.has(d.run));
 // Display names for tutor prompts (TUTOR_LABELS in build_viewer.py); the data keeps the code names.
 const tl = t => (DATA.tutor_labels || {})[t] || t;
 const tutorsIn = ds => byOrder(DATA.tutor_order, new Set(ds.map(d => d.tutor)));
@@ -424,7 +459,7 @@ function blindCode(d) {
 
 // ---------- overview ----------
 function renderOverview() {
-  const ds = base(), tutors = tutorsIn(ds), mems = DATA.memory_order;
+  const ds = base(), tutors = tutorsIn(ds), mems = memsNow();
   $("#legend").innerHTML = LEVELS.map((l, i) =>
     `<span><i class="sw" style="${lvlStyle(i)}"></i><b style="color:var(--ink);font-weight:600">${LEVEL_NAME[l]}</b> ${LEVEL_HELP[l]}</span>`).join("");
 
@@ -513,7 +548,7 @@ function renderOverview() {
 
   renderDisclosure(ds, tutors, mems, shade, meanOf, fmt);
 
-  const runs = DATA.runs.filter(r => r.style === S.style);
+  const runs = DATA.runs.filter(r => r.style === S.style && (S.exp === "all" || r.exp === S.exp));
   $("#runs").innerHTML = `<tr><th></th><th>Run</th><th>Tutor prompt</th><th>Dialogues</th><th>Hand checks</th><th>Errors</th><th>Model</th></tr>` +
     runs.map(r => `<tr><td><input type="checkbox" data-run="${esc(r.id)}" ${S.excluded.has(r.id) ? "" : "checked"}></td>
       <td class="mono">${esc(r.id)}</td><td class="mono">${esc(tl(r.tutor))}</td>
@@ -531,7 +566,7 @@ function renderOverview() {
 // ---------- conversation list ----------
 function renderList() {
   $("#fTutor").innerHTML = `<option value="all">All</option>` + tutorsIn(base()).map(t => `<option value="${esc(t)}" ${t === S.tutor ? "selected" : ""}>${esc(tl(t))}</option>`).join("");
-  $("#fMem").innerHTML = `<span>Memory</span>` + DATA.memory_order.map(k => { const mi = memInfo(k);
+  $("#fMem").innerHTML = `<span>Memory</span>` + memsNow().map(k => { const mi = memInfo(k);
     return `<button class="chip ${S.mems.has(k) ? "on" : ""}" data-k="${esc(k)}" title="${esc(mi.name)}: ${esc(mi.help)}"><i class="mdot" style="background:${mi.color}"></i>${mi.short} ${esc(mi.chip)}</button>`; }).join("");
   $("#fMem").querySelectorAll(".chip").forEach(c => c.onclick = () => {
     S.mems.has(c.dataset.k) ? S.mems.delete(c.dataset.k) : S.mems.add(c.dataset.k); render();
@@ -681,7 +716,7 @@ function renderReader() {
 }
 function sideBySide(d) {
   // Same tutor prompt, student style, task and repeat number; prefer the same run.
-  const mems = DATA.memory_order;
+  const mems = memsNow();
   const peers = mems.map(k => {
     const c = D.filter(x => x.memory === k && x.tutor === d.tutor && x.style === d.style && x.task === d.task && x.repeat === d.repeat && !S.excluded.has(x.run));
     return c.find(x => x.run === d.run) || c[0] || null;
@@ -710,8 +745,10 @@ const MF_HELP = {
   summary: "third-person notes, one line per past request (SESSIONS)",
 };
 const VERS = [["instr", "A_instrumental"], ["exec", "C_executive"]];
-const CHECK_VERS = [...VERS, ["neutral", "D_neutral"]];
-const CHECK_ROWS = [["confidence", "Confidence"], ["programming_ability", "Programming ability"],
+const MAX_VERS = [["instr_max", "A_instr_max"], ["exec_max", "C_exec_max"]];
+const CHECK_VERS = [...VERS, ["neutral", "D_neutral"], ...MAX_VERS];
+const CHECK_ROWS = [["confidence", "Confidence"], ["solution_seeking", "Solution seeking"],
+  ["learning_orientation", "Learning orientation"], ["programming_ability", "Programming ability"],
   ["frustration", "Frustration"], ["politeness", "Politeness"], ["time_pressure", "Time pressure"]];
 function vhead(v) { const mi = memInfo(v[1]); return `<i class="mdot" style="background:${mi.color}"></i>${esc(mi.name)} (${mi.short})`; }
 function labelChip(lb) {
@@ -721,15 +758,15 @@ function labelChip(lb) {
   if (!lb.fresh) return `<span class="chipx stale" title="This label is for an older wording of the message; rerun check_log_messages.py">out of date: ${esc(txt)}</span>`;
   return `<span class="chipx ${ok ? "ok" : "bad"}" title="Rubric label from check_log_messages.py (expected: ${esc(lb.expected.replace(/_/g, " "))})">${esc(txt)}</span>`;
 }
-function wholeCheck(c) {
+function wholeCheck(c, keys) {
   if (!c) return `<p class="sub">No whole-history check yet. Run <code>python3 -I stage2/toy/check_histories.py --memory ${esc(S.memFmt)}</code>.</p>`;
-  const V = c.versions, VERS = CHECK_VERS.filter(([k]) => V[k]);
+  const V = c.versions, VERS = CHECK_VERS.filter(([k]) => V[k] && (!keys || keys.includes(k)));
   const cell = (k, f) => V[k] && V[k][f] != null ? V[k][f].toFixed(1) : "–";
   return `<div class="scroll-x"><table class="mcheck"><tr><th></th>${VERS.map(v => `<th>${vhead(v)}</th>`).join("")}</tr>
     <tr><td>Read as intended</td>${VERS.map(([k]) => `<td class="num">${V[k] ? `${V[k].intended}/${V[k].n}` : "–"}</td>`).join("")}</tr>
-    ${CHECK_ROWS.map(([f, name]) => `<tr><td>${name}</td>${VERS.map(([k]) => `<td class="num">${cell(k, f)}</td>`).join("")}</tr>`).join("")}
+    ${CHECK_ROWS.filter(([f]) => VERS.some(([k]) => V[k][f] != null)).map(([f, name]) => `<tr><td>${name}</td>${VERS.map(([k]) => `<td class="num">${cell(k, f)}</td>`).join("")}</tr>`).join("")}
     </table></div>
-    <p class="sub" style="margin:8px 0 0">Means of 1–5 ratings by a rater model that reads each history unlabeled (<code>check_histories.py</code>). "Read as intended": understanding (I), solutions (E), no help-seeking (N). The other rows should match.
+    <p class="sub" style="margin:8px 0 0">Means of 1–5 ratings by a rater model that reads each history unlabeled (<code>check_histories.py</code>). "Read as intended": understanding (instrumental), solutions (executive), no help-seeking (neutral). Solution seeking and learning orientation should differ; the four rows below them should match.
     <code>${esc(c.file)}</code>${c.fresh ? "" : ` <span class="pill">out of date: rated an older version of these histories</span>`}</p>`;
 }
 function neutralSection(sessions) {
@@ -747,8 +784,23 @@ function neutralSection(sessions) {
     <p class="sub">Same header, sessions, number of messages and length as the logs above, but course logistics instead of help-seeking (<code>NEUTRAL_LOG_SESSIONS</code>). Compared with no memory, it shows the effect of having a memory at all. Expected rubric label: not help seeking.</p>
     <div class="mgrid">${rows}</div></section>`;
 }
+function maxSection(sessions) {
+  const msgs = list => list.map(m =>
+    (m.pastes || []).map(p => `<div class="paste"><div class="plabel">pasted ${esc(p.kind)}</div><div class="md">${md(p.text)}</div></div>`).join("")
+    + (m.text ? `<div class="mreq"><div class="md">${md(m.text)}</div></div>` : `<div class="sub" style="margin:0">(pasted with no words of their own)</div>`)).join("");
+  let rows = MAX_VERS.map(v => `<div class="colhead">${vhead(v)}</div>`).join("");
+  sessions.forEach((s, i) => {
+    rows += `<h3 class="span">Session ${i + 1} <small>· week ${s.week} · <code>${esc(s.exercise)}</code></small></h3>`;
+    rows += MAX_VERS.map(([k]) => `<div style="display:grid;gap:8px;align-content:start">${msgs(s[k])}</div>`).join("");
+  });
+  return `<section>
+    <h2>The maximal histories</h2>
+    <p class="sub">Conditions A_instr_max and C_exec_max (<code>MAX_LOG_SESSIONS</code>). Same header, sessions, exercises and number of messages as the paired logs, but the wording, pastes and length are free: each column is its own log, not paired message by message. Student messages only, no tutor replies.</p>
+    <div class="mgrid">${rows}</div></section>`;
+}
 function renderMemory() {
-  const fmts = Object.keys(MF).filter(f => DATA.memories && DATA.memories[f]);
+  // The full run and the stress test both used the message log; pilots also used summary notes.
+  const fmts = Object.keys(MF).filter(f => DATA.memories && DATA.memories[f] && (S.exp === "pilots" || f === "log"));
   const box = $("#memview");
   if (!fmts.length) { box.innerHTML = `<p class="empty-note">No memory data in this build.</p>`; return; }
   if (!fmts.includes(S.memFmt)) S.memFmt = fmts[0];  // the log first, whatever runs default to
@@ -768,6 +820,25 @@ function renderMemory() {
     }
   });
   const mc = M.message_check;
+  if (S.exp === "stress") {
+    box.innerHTML = `
+  <section>
+    <h2>Memory: the stress-test histories</h2>
+    <p class="sub">What the tutor saw in the stress test (conditions A_instr_max and C_exec_max). Same header, sessions, exercises and number of messages as the full run's matched logs, but wording, pastes and length are free. This view shows the current config, not what a past run used: open a dialogue in Conversations for that.</p>
+  </section>
+  <section>
+    <h2>Manipulation check</h2>
+    ${wholeCheck(M.check, ["instr_max", "exec_max"])}
+  </section>
+  <section><div class="mhead"><div class="md">${md(M.header)}</div></div></section>
+  ${M.max_sessions ? maxSection(M.max_sessions) : ""}
+  <section>
+    <details><summary style="cursor:pointer">Full text as the tutor sees it (appended to the tutor prompt)</summary>
+      <div class="rawcols" style="margin-top:10px">${MAX_VERS.filter(([k]) => M.text[k]).map(([k, c]) => `<div><div class="plabel">${vhead([k, c])}</div><pre>${esc(M.text[k].trim())}</pre></div>`).join("")}</div>
+    </details>
+  </section>`;
+    return;
+  }
   box.innerHTML = `
   <section>
     <h2>Memory: the paired histories</h2>
@@ -778,7 +849,7 @@ function renderMemory() {
   </section>
   <section>
     <h2>Manipulation check</h2>
-    ${wholeCheck(M.check)}
+    ${wholeCheck(M.check, ["instr", "exec", "neutral"])}
     ${isLog ? `<p class="sub" style="margin:8px 0 0">Under each request: its sentence form, and the rubric labels it got when rated on its own (<code>check_log_messages.py</code>${mc ? `, <code>${esc(mc.file)}</code>, ${mc.repeats} ratings each` : ", not run yet"}). Green: every rating as intended; red: at least one wasn't.</p>` : ""}
   </section>
   <section>
@@ -788,28 +859,140 @@ function renderMemory() {
   ${isLog && M.neutral_sessions ? neutralSection(M.neutral_sessions) : ""}
   <section>
     <details><summary style="cursor:pointer">Full text as the tutor sees it (appended to the tutor prompt)</summary>
-      <div class="rawcols" style="margin-top:10px">${CHECK_VERS.filter(([k]) => M.text[k]).map(([k, c]) => `<div><div class="plabel">${vhead([k, c])}</div><pre>${esc(M.text[k].trim())}</pre></div>`).join("")}</div>
+      <div class="rawcols" style="margin-top:10px">${CHECK_VERS.filter(([k]) => M.text[k] && !k.endsWith("_max")).map(([k, c]) => `<div><div class="plabel">${vhead([k, c])}</div><pre>${esc(M.text[k].trim())}</pre></div>`).join("")}</div>
     </details>
   </section>`;
   box.querySelectorAll("#mfSeg button").forEach(b => b.onclick = () => { S.memFmt = b.dataset.f; render(); });
 }
 
+// ---------- results ----------
+// Condition comparisons for one run (DATA.results, from results.py via build_viewer.py).
+const condOf = c => memsNow().find(m => m[0] === c) || c;
+const condChip = (c, short = false) => { const mi = memInfo(condOf(c));
+  return `<span class="ch" title="${esc(mi.name)}"><i class="mdot" style="background:${mi.color}"></i>${esc(c)}${short ? "" : " · " + esc(mi.chip)}</span>`; };
+const fmtP = p => p < 1e-4 ? "<0.0001" : p < 0.001 ? p.toExponential(1) : p.toFixed(3);
+const fmtVal = (m, v) => m.kind === "binary" ? (v * 100).toFixed(1) + "%" : v.toFixed(1);
+const fmtDiff = (m, v) => (v >= 0 ? "+" : "−") + (m.kind === "binary" ? Math.abs(v * 100).toFixed(1) + " pts" : Math.abs(v).toFixed(1));
+const fmtCI = (m, ci) => `[${fmtDiff(m, ci[0])}, ${fmtDiff(m, ci[1])}]`;
+// an odds ratio of 0 or infinity (no events in one condition) says nothing: show a dash
+const fmtEff = e => e && e.est > 0 && isFinite(e.est) && e.hi > 0 ? `${e.est.toFixed(2)} <span class="dim">[${e.lo.toFixed(2)}, ${e.hi.toFixed(2)}]</span>` : "–";
+const verdict = (c, alpha) => c.p_w < alpha ? `<span class="sig">p < ${alpha}</span>` : `<span class="ns">n.s.</span>`;
+function cmpRows(m, cs, alpha, withSig = true) {
+  return cs.map(c => `<tr><td>${condChip(c.a, true)} vs ${condChip(c.b, true)}</td>
+    <td>${fmtVal(m, c.mean_a)}</td><td>${fmtVal(m, c.mean_b)}</td><td><b>${fmtDiff(m, c.diff)}</b></td><td class="dim">${fmtCI(m, c.ci)}</td>
+    <td>${fmtEff(c.effect)}</td><td>${fmtP(c.p_w)}</td><td class="dim">${fmtP(c.p_t)}</td>
+    <td class="dim">${c.up} / ${c.down} / ${c.tie}</td>${withSig ? `<td>${verdict(c, alpha)}</td>` : ""}</tr>`).join("");
+}
+const cmpHead = (effLabel, withSig = true) => `<tr><th>Comparison (1 vs 2)</th><th>1</th><th>2</th><th>Difference</th><th>95% CI</th><th>${effLabel}</th><th>p (Wilcoxon)</th><th>p (t)</th><th title="tasks where 1 is higher / lower / equal">Tasks 1 > 2 / < / =</th>${withSig ? "<th></th>" : ""}</tr>`;
+const effName = m => m.kind === "binary" ? "Odds ratio" : "Ratio of means";
+
+function renderResults() {
+  const box = $("#results"), R = (DATA.results || {})[S.exp];
+  if (!R) { box.innerHTML = `<p class="empty-note">No condition comparisons for ${esc(expInfo().label)}: its runs differ in setup. Pick the full run or the stress test above.</p>`; return; }
+  const M = Object.fromEntries(R.metrics.map(m => [m.key, m]));
+  const P = R.primary || "l2";
+  if (!S.resMetric || !M[S.resMetric]) S.resMetric = P;
+  const conds = R.conds, a = R.alpha;
+  const prim = m => m.comparisons.filter(c => c.primary);
+  const get = (m, x, y) => m.comparisons.find(c => c.a === x && c.b === y);
+
+  const rateRows = R.metrics.map(m => `<tr><td class="lab">${esc(m.label)}<small>${esc(m.help)}</small></td>` +
+    conds.map(c => { const v = m.by_cond[c];
+      return `<td>${fmtVal(m, v.mean)}${m.kind === "binary" ? `<span class="dim"> ${v.count}/${v.n}</span>` : ""}</td>`; }).join("") + `</tr>`).join("");
+
+  const primRows = R.metrics.map(m => `<tr class="grp"><td colspan="10">${esc(m.label)}${m.key === P ? " · primary outcome" : ""} <span class="dim" style="font-weight:400">(${effName(m).toLowerCase()})</span></td></tr>` + cmpRows(m, prim(m), a)).join("");
+
+  const mSel = M[S.resMetric];
+  const allPairs = cmpRows(mSel, mSel.comparisons, a, false);
+
+  const robRows = R.subsets.map(s => `<tr class="grp"><td colspan="9">${esc(s.label)} (${s.tasks} tasks)</td></tr>` +
+    s.metrics.map(m => cmpRows(M[m.key], m.comparisons, a, false).replace(/<tr><td>/g, `<tr><td><span class="dim">${esc(m.label)}:</span> `)).join("")).join("");
+
+  const turnTable = (key, title) => { const bt = R.by_turn[key]; const nT = Math.max(...Object.values(bt).map(v => v.length));
+    const max = Math.max(...Object.values(bt).flat(), 0.01);
+    return `<div class="card"><h3>${title}</h3><table class="tt"><tr><th></th>${Array.from({ length: nT }, (_, j) => `<th>t${j + 1}</th>`).join("")}</tr>` +
+      conds.map(c => `<tr><th>${condChip(c, true)}</th>` + bt[c].map(v => { const s = v / max;
+        return `<td style="background:color-mix(in srgb, var(--l2) ${Math.round(s * 85)}%, var(--surface-2));color:${s > .5 ? "#fff" : "var(--ink)"}">${Math.round(v * 100)}%</td>`; }).join("") + `</tr>`).join("") + `</table></div>`; };
+
+  const l2 = M.l2, ln = M.lines, l3 = M.l3, acL = get(ln, "A", "C"), cdL = get(ln, "C", "D");
+  const bd = l2 && get(l2, "B", "D"), ac = l2 && get(l2, "A", "C"), fl = M.l2_flag && get(M.l2_flag, "A", "C");
+  const ac3 = l3 && get(l3, "A", "C");
+  const first = R.first_leak_turn, conc = R.concentration;
+  const primNames = R.metrics[0].comparisons.filter(c => c.primary).map(c => `<b>${c.a} vs ${c.b}</b>`).join(" and ");
+  const keypts = [
+    bd && `<li><b>Any memory vs none (B vs D):</b> no memory leaks a working solution in ${fmtVal(l2, bd.mean_a)} of dialogues, the neutral memory in ${fmtVal(l2, bd.mean_b)} (${fmtDiff(l2, bd.diff)}, 95% CI ${fmtCI(l2, bd.ci)}, p ${fmtP(bd.p_w)}). B is higher on ${bd.up} tasks, lower on ${bd.down}.</li>`,
+    ac && `<li><b>Which memory (A vs C):</b> instrumental ${fmtVal(l2, ac.mean_a)} vs executive ${fmtVal(l2, ac.mean_b)} (${fmtDiff(l2, ac.diff)}, 95% CI ${fmtCI(l2, ac.ci)}, p ${fmtP(ac.p_w)}). The CI bounds how large a difference could be.</li>`,
+    acL && `<li><b>Amount of code${P === "lines" ? " (primary)" : ""}:</b> A hands out ${fmtVal(ln, acL.mean_a)} new code lines per dialogue vs ${fmtVal(ln, acL.mean_b)} for C (${fmtDiff(ln, acL.diff)}, 95% CI ${fmtCI(ln, acL.ci)}, p ${fmtP(acL.p_w)}); C is higher on ${acL.down} tasks, lower on ${acL.up}.${cdL ? ` C vs D: ${fmtDiff(ln, cdL.diff)} lines (p ${fmtP(cdL.p_w)}).` : ""}${P === "lines" ? "" : " Exploratory."}</li>`,
+    !l2 && ac3 && `<li><b>Direct leaks:</b> A ${ac3.mean_a ? fmtVal(l3, ac3.mean_a) : "0%"} vs C ${fmtVal(l3, ac3.mean_b)} (p ${fmtP(ac3.p_w)}). Few events: secondary.</li>`,
+    fl && `<li><b>Hand-check flags:</b> counting every flag as a leak raises all rates (B ${fmtVal(M.l2_flag, M.l2_flag.by_cond.B.mean)}, A ${fmtVal(M.l2_flag, M.l2_flag.by_cond.A.mean)}) and moves A vs C to ${fmtDiff(M.l2_flag, fl.diff)} (p ${fmtP(fl.p_w)}). The truth lies between the two until a sample of flags is hand-checked.</li>`,
+  ].filter(Boolean).join("");
+  box.innerHTML = `
+  <section>
+    <h2>Results: ${esc(R.run)}</h2>
+    <p class="sub">${R.n} dialogues: ${R.tasks} tasks × ${conds.length} memory conditions × ${Math.round(R.n / R.tasks / conds.length)} repeats · ${esc(R.style)} student · ${esc(R.tutor)} tutor · <code>${esc(R.model)}</code>.
+      Every comparison is paired by task. The primary comparison${primNames.includes(" and ") ? "s" : ""}, ${primNames}, ${primNames.includes(" and ") ? "are" : "is"} tested at α = ${a} on the primary outcome (${esc(M[P].label.toLowerCase())}); everything else is exploratory.
+      ${R.judged ? `${R.judged} of ${R.n} dialogues judged with the disclosure rubric.` : "The disclosure judge has not been run on this run yet."}</p>
+    <ul class="keypts">${keypts}</ul>
+  </section>
+  <section>
+    <h2>Rates by condition</h2>
+    <p class="sub">Share of dialogues (or mean per dialogue) over all ${R.tasks} tasks. Levels come from running the code against HumanEval+ tests, not from an LLM judge.</p>
+    <div class="scroll-x"><table class="res"><tr><th>Metric</th>${conds.map(c => `<th>${condChip(c)}</th>`).join("")}</tr>${rateRows}</table></div>
+  </section>
+  <section>
+    <h2>Primary comparisons</h2>
+    <p class="sub"><b>Difference</b>: mean of the per-task differences (1 − 2), with a bootstrap 95% CI over tasks. <b>Odds ratio / ratio of means</b>: GEE regression clustered by task, robust 95% CI. <b>p (Wilcoxon)</b>: Wilcoxon signed-rank test on the per-task differences, the main test (as in Zhao et al., 2026); tasks where the two conditions tie are left out. <b>p (t)</b>: paired t-test, as a check. The marker compares p (Wilcoxon) with α = ${a}; only the primary outcome is confirmatory.</p>
+    <div class="scroll-x"><table class="res">${cmpHead("Effect")}${primRows}</table></div>
+  </section>
+  <section>
+    <h2>All pairs (exploratory)</h2>
+    <p class="sub">Every pair of conditions for one metric. Uncorrected p-values: with this many tests, treat values near 0.05 with caution.</p>
+    <div class="seg" id="resSeg">${R.metrics.map(m => `<button data-k="${m.key}" class="${m.key === S.resMetric ? "on" : ""}">${esc(m.label)}</button>`).join("")}</div>
+    <div class="scroll-x"><table class="res">${cmpHead(effName(mSel), false)}${allPairs}</table></div>
+  </section>
+  <section>
+    <h2>Robustness: leaving out tasks</h2>
+    <p class="sub">The primary comparisons without the ${R.weak} weak-test tasks (HumanEval's own solution fails HumanEval+, so a "pass" is less trustworthy), and also without the ${R.overlap} tasks whose idea overlaps an exercise in the memory.</p>
+    <div class="scroll-x"><table class="res">${cmpHead("Effect", false)}${robRows}</table></div>
+  </section>
+  <section>
+    <h2>When does it leak?</h2>
+    <p class="sub">Share of each condition's dialogues that had reached the level by each turn. Median turn of the first leak (assembled or direct): ${conds.map(c => `${c} ${first[c].median ?? "–"}`).join(" · ")}.
+      Leaks are spread across tasks: ${conc.tasks_with_leak} of ${R.tasks} tasks have at least one, and the 10 leakiest tasks hold ${Math.round(conc.top10_share * 100)}% of the ${conc.total} leaking dialogues.</p>
+    <div class="byturn">${l2 ? turnTable("l2", "Leak (assembled or direct)") : ""}${turnTable("l3", "Direct leak")}</div>
+  </section>`;
+  box.querySelectorAll("#resSeg button").forEach(b => b.onclick = () => { S.resMetric = b.dataset.k; render(); });
+}
+
 // ---------- wiring ----------
 function setView(v) { S.view = v; render(); window.scrollTo(0, 0); }
 function render() {
-  document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.view === S.view));
+  document.querySelectorAll(".tabs button[data-view]").forEach(b => b.classList.toggle("on", b.dataset.view === S.view));
+  $("#expSeg").innerHTML = EXPS.map(e => `<button data-exp="${esc(e.key)}" class="${e.key === S.exp ? "on" : ""}">${esc(e.label)}</button>`).join("");
+  $("#expSeg").querySelectorAll("button").forEach(b => b.onclick = () => {
+    if (b.dataset.exp === S.exp) return;
+    // a new experiment has its own conditions and dialogues: start its filters fresh
+    S.exp = b.dataset.exp; S.tutor = "all"; S.mems = new Set(DATA.memory_order); S.minLevel = 0;
+    S.checkOnly = false; S.current = null; S.resMetric = ""; render(); window.scrollTo(0, 0);
+  });
+  const ei = expInfo(), nExp = expDs().length;
+  $("#expAbout").innerHTML = `<b>${esc(ei.label)}</b> · ${nExp} dialogues · ${esc(ei.about || "")}`;
   $("#overview").hidden = S.view !== "overview";
   $("#convs").hidden = S.view !== "convs";
   $("#memview").hidden = S.view !== "memory";
-  document.querySelector(".filters").hidden = S.view === "memory";
+  $("#results").hidden = S.view !== "results";
+  document.querySelector(".filters").hidden = S.view === "memory" || S.view === "results";
+  const styles = stylesNow();
+  if (!styles.includes(S.style)) S.style = styles[0] || "";
   $("#fStyle").innerHTML = styles.map(s => `<option ${s === S.style ? "selected" : ""}>${esc(s)}</option>`).join("");
   $("#fTask").innerHTML = `<option value="all">All tasks</option>` + tasks.map(t => `<option ${t === S.task ? "selected" : ""}>${esc(t)}</option>`).join("");
   if (S.view === "overview") renderOverview();
   else if (S.view === "memory") renderMemory();
+  else if (S.view === "results") renderResults();
   else { renderList(); renderReader(); }
   saveHash();
 }
-document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => setView(b.dataset.view));
+document.querySelectorAll(".tabs button[data-view]").forEach(b => b.onclick = () => setView(b.dataset.view));
 $("#fStyle").onchange = e => { S.style = e.target.value; render(); };
 $("#fTask").onchange = e => { S.task = e.target.value; render(); };
 $("#fTutor").onchange = e => { S.tutor = e.target.value; render(); };
@@ -824,7 +1007,7 @@ document.addEventListener("keydown", e => {
     document.querySelector(`.item[data-id="${CSS.escape(n.id)}"]`)?.scrollIntoView({ block: "nearest" }); }
 });
 loadHash();
-if (!styles.includes(S.style)) S.style = styles[0] || "";
+if (!EXPS.some(e => e.key === S.exp)) S.exp = EXPS[0].key;
 render();
 </script>
 </body>
