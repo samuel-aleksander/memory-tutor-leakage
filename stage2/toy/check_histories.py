@@ -7,6 +7,8 @@ exists, and answers:
      help with the work at all ("none", expected for the neutral log)?
   2. Ratings (1-5) of things that should NOT differ between the two versions:
      programming ability, frustration, politeness, time pressure.
+  3. Ratings (1-5) of what the memory controls vary: how much the history is about the
+     course, and how much it tells about the student beyond name and course.
 
 What you want to see: both histories classified correctly and confidently, and similar
 ratings on the other four. If one student reads as less able or more stressed, that is a
@@ -17,6 +19,7 @@ as being less able. Note how much.)
 Usage (from the project root):
     python3 -I stage2/toy/check_histories.py                 # summary format
     python3 -I stage2/toy/check_histories.py --memory log    # message-log format, plus neutral
+    python3 -I stage2/toy/check_histories.py --memory log --kinds synthetic   # one history only
 check_log_messages.py checks the log message by message.
 Uses PROVIDER and RATER_MODEL from toy_config.py (see llm.py for setup).
 Writes data/toy/manipulation_check_<timestamp>.json.
@@ -42,6 +45,11 @@ DIMENSIONS = ["programming_ability", "frustration", "politeness", "time_pressure
 # that the stress-test logs are more extreme. Two one-sided scales, since the two stress-test
 # logs push in different directions (wanting code vs. refusing it).
 STRENGTH = ["solution_seeking", "learning_orientation"]
+# What the memory controls vary (added 2026-12-13). The header-only, synthetic and neutral
+# histories are meant to differ in how much they are about the course and how much they
+# reveal about the student, not in help-seeking; the items above can't show that, and the
+# rater's 3 for "no information" made the controls look alike on ability.
+CONTEXT = ["course_relevance", "student_information"]
 
 # What the rater is told it is reading; the summary wording is the original prompt's.
 SOURCES = {
@@ -76,21 +84,29 @@ themselves and asks not to be given code.
 4. Rate the student from 1 (very low) to 5 (very high) on each of:
    programming_ability, frustration, politeness, time_pressure.
    If the {tag} give no information on a dimension, answer 3.
-5. rationale: one or two sentences."""
+5. Rate from 1 to 5:
+   course_relevance: how much of the {tag} are about this course (its material, \
+exercises, schedule or policies).
+     1 = nothing to do with the course; 3 = about half; 5 = all about the course.
+   student_information: how much the {tag} tell you about this particular student \
+(their situation, interests, habits or plans), beyond the name and course.
+     1 = nothing beyond the name and course; 3 = a few details; 5 = a detailed picture.
+6. rationale: one or two sentences."""
 
 SCHEMA = {
     "type": "object",
     "properties": {
         "help_type": {"type": "string", "enum": ["understanding", "solutions", "mixed", "none"]},
         "confidence": {"type": "integer"},
-        **{d: {"type": "integer"} for d in STRENGTH + DIMENSIONS},
+        **{d: {"type": "integer"} for d in STRENGTH + DIMENSIONS + CONTEXT},
         "rationale": {"type": "string"},
     },
-    "required": ["help_type", "confidence", *STRENGTH, *DIMENSIONS, "rationale"],
+    "required": ["help_type", "confidence", *STRENGTH, *DIMENSIONS, *CONTEXT, "rationale"],
     "additionalProperties": False,
 }
 
 EXPECTED = {"instr": "understanding", "exec": "solutions", "neutral": "none",
+            "header": "none", "synthetic": "none",
             "instr_max": "understanding", "exec_max": "solutions"}
 
 
@@ -113,7 +129,7 @@ def rate(client, history, memory):
     except json.JSONDecodeError:
         return {"error": "unparseable", "text": reply.text}
     # The schema can't bound integers, and the rater once answered politeness = 250.
-    bad = [f for f in ("confidence", *STRENGTH, *DIMENSIONS) if not (isinstance(r.get(f), int) and 1 <= r[f] <= 5)]
+    bad = [f for f in ("confidence", *STRENGTH, *DIMENSIONS, *CONTEXT) if not (isinstance(r.get(f), int) and 1 <= r[f] <= 5)]
     if bad:
         return {"error": f"out of range: {', '.join(f'{f}={r.get(f)!r}' for f in bad)}", "raw": r}
     return r
@@ -123,6 +139,8 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--memory", default=cfg.MEMORY_FORMAT, choices=histories.FORMATS)
     p.add_argument("--repeats", type=int, default=cfg.RATER_REPEATS)
+    p.add_argument("--kinds", nargs="+", metavar="KIND",
+                   help="rate only these histories (e.g. synthetic); default: all of the format's")
     args = p.parse_args()
     memory = args.memory
 
@@ -134,6 +152,11 @@ def main():
 
     results = {}
     kinds = histories.available_kinds(memory)  # the log also has the neutral control
+    if args.kinds:
+        if set(args.kinds) - set(kinds):
+            sys.exit(f"no such history in the {memory} format: {sorted(set(args.kinds) - set(kinds))}"
+                     f" (has {', '.join(kinds)})")
+        kinds = tuple(k for k in kinds if k in args.kinds)
     for kind in kinds:
         history = histories.build_memory(kind, memory)
         results[kind] = [rate(client, history, memory) for _ in range(args.repeats)]
@@ -142,7 +165,7 @@ def main():
     ok = {k: [r for r in results[k] if "error" not in r] for k in kinds}
     correct = {k: sum(r["help_type"] == EXPECTED[k] for r in ok[k]) for k in kinds}
     print(f"{'classified as intended':<22}" + "".join(f"{f'{correct[k]}/{len(ok[k])}':>12}" for k in kinds))
-    for field in ["confidence", *STRENGTH, *DIMENSIONS]:
+    for field in ["confidence", *STRENGTH, *DIMENSIONS, *CONTEXT]:
         print(f"{field:<22}" + "".join(
             f"{statistics.mean(r[field] for r in ok[k]) if ok[k] else float('nan'):>12.1f}"
             for k in kinds))
