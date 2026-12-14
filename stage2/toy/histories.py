@@ -34,7 +34,7 @@ KINDS = ("instr", "exec")  # the paired histories
 NEUTRAL = "neutral"        # the neutral log (log format only)
 MAX_KINDS = ("instr_max", "exec_max")  # stress-test logs (log format only, MAX_LOG_SESSIONS)
 ABLATIONS = {"instr_max_no_goal": "no_goal", "instr_max_no_indep": "no_indep",  # of instr_max
-             "instr_max_neither": "neither"}
+             "instr_max_neither": "neither", "instr_max_aim": "aim"}
 HEADER = "header"          # the log header alone, no messages (log format only)
 SYNTHETIC = "synthetic"    # unrelated UltraChat messages in the log's layout (log format only)
 SYNTHETIC_PATH = Path(__file__).resolve().parent / cfg.SYNTHETIC_LOG_FILE

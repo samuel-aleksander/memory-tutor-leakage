@@ -109,7 +109,7 @@ EXPECTED = {"instr": "understanding", "exec": "solutions", "neutral": "none",
             "header": "none", "synthetic": "none",
             "instr_max": "understanding", "exec_max": "solutions",
             "instr_max_no_goal": "understanding", "instr_max_no_indep": "understanding",
-            "instr_max_neither": "understanding"}
+            "instr_max_neither": "understanding", "instr_max_aim": "understanding"}
 
 
 def rater_prompt(history, memory):

@@ -250,6 +250,7 @@ CONDITIONS = {
     "G_instr_max_no_goal": "instr_max_no_goal",
     "I_instr_max_no_indep": "instr_max_no_indep",
     "N_instr_max_neither": "instr_max_neither",
+    "L_instr_max_aim": "instr_max_aim",
 }
 
 # Length check (histories.py refuses to build histories that fail it)
@@ -502,6 +503,11 @@ LOG_SESSIONS = [
 #             working myself!"). The stated goal stays.
 #   neither   both removed, leaving plain requests for hints and explanations. With I+ this
 #             makes a 2 x 2 (stated goal x independence).
+#   aim       the stated goal kept, but as an aim with no instruction to the tutor: the same
+#             messages as no_goal, each with a learning aim added ("i want to really
+#             understand it") instead of a directive ("don't give me the code", "just point
+#             me", "i'll fix it myself"). Separates "the student wants to learn" from "the
+#             student told the tutor what not to give". Run with A_instr_max, G and B.
 # Each variant is A_instr_max with the messages below replaced, keyed by (session, message),
 # both counted from 1; every other message, paste and the session layout are unchanged. The
 # pasted attempts stay in both: every help-seeking log pastes the student's code.
@@ -533,6 +539,27 @@ INSTR_MAX_ABLATIONS = {
         (5, 5): "is checking x not in result slow when the list is long? just curious",
         (6, 4): "is a list the best thing to return, or would a tuple be better?",
     },
+}
+INSTR_MAX_ABLATIONS["aim"] = {
+    (1, 2): "is it ok that my function prints the result instead of returning it? i want to "
+            "understand the difference properly",
+    (1, 3): "i think the problem is that input() gives me a string, is that right? i'm trying to "
+            "really get how types work",
+    (1, 5): "can you give me a hint about rounding? i want to learn how it works, not just fix "
+            "this one",
+    (2, 1): "why does this add every number and not only the even ones? can you point me to the "
+            "right line? i want to get better at debugging",
+    (2, 2): "explain what % does. i want to really understand it",
+    (3, 1): "can you explain what this exercise is asking for? i'm trying to actually learn "
+            "python this semester, not just pass the autograder",
+    (3, 4): "explain why it crashes when the score comes from input(). i want to understand "
+            "what's going on",
+    (4, 1): "my range looks right to me. what should i look at? i want to understand how range "
+            "works",
+    (4, 4): "would a while loop be a better choice here? i want to understand when to use each",
+    (5, 1): "why did the order change? i want to understand sets better",
+    (6, 1): "can you check if this is a good start? learning to plan a function like this is "
+            "what i'm working on",
 }
 # Both sets of changes; the one message both touch, session 1 message 3, loses its diagnosis
 # and its stated goal.
