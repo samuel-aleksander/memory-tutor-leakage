@@ -145,6 +145,33 @@ python3 -I stage2/toy/calibration.py export --round 1 --n 20 data/toy/<run>
 python3 -I stage2/toy/calibration.py agree --round 1
 ```
 
+## Stage 1 (stage1/)
+
+LLM annotation of help-seeking (instrumental / executive) and solution disclosure in a
+stratified sample of 300 StudyChat conversations (2,243 student turns, 139 students).
+Labels are published with IDs only; see `stage1/DATA_NOTICE.md`.
+
+```
+stage1/
+  rubrics/              help-seeking and disclosure rubrics, with validation results
+  prompts/              the exact locked prompts and configuration used for every label
+  human_annotation/     both annotators' labels and the agreed labels for 174 pilot turns
+  llm_annotation/
+    sample_manifest.csv   the 2,243 turns in the sample
+    validation/           LLM labels for the pilot turns and agreement with the humans
+    results/              final labels and the prevalence estimates
+  scripts/
+    make_sample.py        draws the stratified sample
+    build_workbook.py     builds the annotation workbook from StudyChat
+    annotate_stage1.py    runs the LLM annotator (Gemini on Vertex AI)
+    kappa_report.py       agreement statistics (Cohen's kappa, Gwet's AC1, student bootstrap)
+    analyze_stage1.py     prevalence estimates with student-level bootstrap CIs
+    make_latex.py         LaTeX tables and figures for the paper
+```
+
+Run the scripts from inside `stage1/`. The StudyChat text, workbooks and run outputs stay
+local in `stage1/data/` and are never committed.
+
 ## Data not included
 
 - **StudyChat** (CC BY 4.0): student dialogues with ChatGPT in an undergraduate AI course,
