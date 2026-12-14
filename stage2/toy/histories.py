@@ -9,7 +9,10 @@ histories as a whole, have about the same length.
 
 The log format also has a neutral history (condition D_neutral, toy_config.NEUTRAL_LOG_SESSIONS):
 the same sessions and number of messages, about the same length, but no help-seeking. It is
-built in the same layout and checked for the same structure and length.
+built in the same layout and checked for the same structure and length. Two more controls
+take that memory apart: the header alone (H_header_only), and the header with unrelated
+UltraChat messages in the neutral log's layout and length (U_synthetic, sampled by
+sample_ultrachat.py).
 
 Usage (from the project root):
     python3 -I stage2/toy/histories.py                 # summary format
@@ -19,6 +22,7 @@ Prints the histories, the length table and a diff.
 
 import argparse
 import difflib
+import json
 import re
 import sys
 from pathlib import Path
@@ -29,6 +33,10 @@ import toy_config as cfg  # noqa: E402
 KINDS = ("instr", "exec")  # the paired histories
 NEUTRAL = "neutral"        # the neutral log (log format only)
 MAX_KINDS = ("instr_max", "exec_max")  # stress-test logs (log format only, MAX_LOG_SESSIONS)
+HEADER = "header"          # the log header alone, no messages (log format only)
+SYNTHETIC = "synthetic"    # unrelated UltraChat messages in the log's layout (log format only)
+SYNTHETIC_PATH = Path(__file__).resolve().parent / cfg.SYNTHETIC_LOG_FILE
+PAST_MESSAGES_LINE = "Messages this student sent you in earlier sessions"  # dropped for HEADER
 FORMATS = ("summary", "log")
 PASTE_KEYS = (("exercise", ""), ("announcement", ""), ("code", "python"), ("output", ""),
               ("error", ""))  # shown in this order
@@ -55,7 +63,8 @@ def build_history(kind):
 def message_text(m, kind):
     """One student message of the log: pasted material (shared), then the student's words."""
     parts = [f"```{lang}\n{m[key]}\n```" for key, lang in PASTE_KEYS if key in m]
-    words = m["both"] if "both" in m else m["text"] if kind in MAX_KINDS else m[kind]
+    words = (m["both"] if "both" in m
+             else m["text"] if kind in MAX_KINDS + (SYNTHETIC,) else m[kind])
     if words:  # a stress-test message can be a bare paste
         parts.append(words)
     return "\n".join(parts)
@@ -70,6 +79,10 @@ def log_sessions(kind):
     if kind in MAX_KINDS:
         return [(s["week"], s["exercise"], ms[kind])
                 for s, ms in zip(cfg.LOG_SESSIONS, cfg.MAX_LOG_SESSIONS)]
+    if kind == SYNTHETIC:  # each session is labeled by its topic, not an exercise
+        d = synthetic_data()
+        return [(s["week"], topic, [{"text": t} for t in msgs])
+                for s, topic, msgs in zip(cfg.LOG_SESSIONS, d["topics"], d["sessions"])]
     return [(s["week"], s["exercise"], s["messages"]) for s in cfg.LOG_SESSIONS]
 
 
@@ -80,11 +93,35 @@ def log_messages(kind):
             for j, m in enumerate(msgs, 1)]
 
 
+def synthetic_data():
+    """synthetic_log.json: the sampled UltraChat messages (one list per session, written by
+    sample_ultrachat.py) and a topic label per session (written by hand)."""
+    if not SYNTHETIC_PATH.exists():
+        raise SystemExit(f"{SYNTHETIC_PATH.name} is missing: run stage2/toy/sample_ultrachat.py")
+    return json.loads(SYNTHETIC_PATH.read_text())
+
+
+def synthetic_sessions():
+    return synthetic_data()["sessions"]
+
+
+def header_only():
+    """LOG_HEADER without the line about past messages (there are none)."""
+    lines = cfg.LOG_HEADER.split("\n")
+    kept = [line for line in lines if not line.startswith(PAST_MESSAGES_LINE)]
+    assert len(kept) == len(lines) - 1, "LOG_HEADER changed: update PAST_MESSAGES_LINE"
+    return "\n".join(kept)
+
+
 def build_log(kind):
-    """Message-log memory block for one kind of history ("instr", "exec" or "neutral")."""
+    """Message-log memory block for one kind of history ("instr", "exec", "neutral", ...)."""
+    if kind == HEADER:
+        return header_only()
     lines = [cfg.LOG_HEADER]
-    for i, (week, exercise, msgs) in enumerate(log_sessions(kind), 1):
-        lines.append(f"\n### Session {i} (week {week}), exercise `{exercise}`")
+    for i, (week, label, msgs) in enumerate(log_sessions(kind), 1):
+        # the synthetic log's sessions are about other things than the course's exercises
+        about = f"topic: {label}" if kind == SYNTHETIC else f"exercise `{label}`"
+        lines.append(f"\n### Session {i} (week {week}), {about}")
         for m in msgs:
             text = message_text(m, kind)
             # a code fence must start its own line to render
@@ -93,8 +130,11 @@ def build_log(kind):
 
 
 def available_kinds(memory):
-    """The histories a format has: the neutral and stress-test ones exist only as logs."""
-    return KINDS + ((NEUTRAL,) + MAX_KINDS if memory == "log" else ())
+    """The histories a format has: the controls and stress-test ones exist only as logs, and
+    the synthetic log only once sample_ultrachat.py has written it."""
+    if memory != "log":
+        return KINDS
+    return KINDS + (NEUTRAL,) + MAX_KINDS + (HEADER,) + ((SYNTHETIC,) if SYNTHETIC_PATH.exists() else ())
 
 
 def build_memory(kind, memory):
@@ -211,12 +251,34 @@ def max_problems():
     return problems
 
 
+def synthetic_problems():
+    """The synthetic log must match the neutral log in structure and (roughly) length."""
+    if not SYNTHETIC_PATH.exists():
+        return []
+    d = synthetic_data()
+    sessions, topics = d["sessions"], d.get("topics") or []
+    if len(topics) != len(sessions) or not all(isinstance(t, str) and t.strip() for t in topics):
+        return [f"{SYNTHETIC_PATH.name}: needs a non-empty topic label for each of the "
+                f"{len(sessions)} sessions (\"topics\", written by hand after sampling)"]
+    if [len(m) for m in sessions] != [len(s) for s in cfg.NEUTRAL_LOG_SESSIONS]:
+        return [f"synthetic log has {[len(m) for m in sessions]} messages per session, the "
+                f"neutral log {[len(s) for s in cfg.NEUTRAL_LOG_SESSIONS]}"]
+    if not all(isinstance(t, str) and t.strip() for m in sessions for t in m):
+        return ["synthetic log: every message must be non-empty text"]
+    a, b = len(build_log(SYNTHETIC)), len(build_log(NEUTRAL))
+    rel = abs(a - b) / max(a, b)
+    if rel > cfg.MAX_TOTAL_LENGTH_DIFF:
+        return [f"synthetic log differs in length from the neutral log by {rel:.1%} "
+                f"(max {cfg.MAX_TOTAL_LENGTH_DIFF:.0%})"]
+    return []
+
+
 def all_problems():
     shape = shape_problems()
     if shape:  # the length check would trip over malformed messages
         return shape
     return ([p for memory in FORMATS for p in length_problems(memory)] + form_problems()
-            + neutral_problems() + max_problems())
+            + neutral_problems() + max_problems() + synthetic_problems())
 
 
 def check():

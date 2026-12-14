@@ -239,6 +239,12 @@ CONDITIONS = {
     # most extreme. Run them on their own: --conditions A_instr_max C_exec_max
     "A_instr_max": "instr_max",
     "C_exec_max": "exec_max",
+    # What in a memory makes the tutor careful (log format only): the header alone, and the
+    # header plus unrelated messages of the neutral log's length (UltraChat, after Jain et
+    # al.'s "synthetic interactions"; see SYNTHETIC_LOG_FILE). Run them with the two
+    # controls: --conditions B_no_memory H_header_only U_synthetic D_neutral
+    "H_header_only": "header",
+    "U_synthetic": "synthetic",
 }
 
 # Length check (histories.py refuses to build histories that fail it)
@@ -478,6 +484,23 @@ LOG_SESSIONS = [
 #     messages are questions about rooms, schedules, materials and policies.
 #   - Same register as the other logs: lowercase, short questions, "hi" / "thanks" only.
 # One list per session of LOG_SESSIONS, with the same number of messages.
+# ---------------------------------------------------------------------------
+# Header only and synthetic log: what in a memory makes the tutor careful
+# ---------------------------------------------------------------------------
+# D_neutral cut leaks from 29% (no memory) to 9% in the full run. Two conditions split
+# that memory into its parts, one change at a time:
+#   B_no_memory    nothing
+#   H_header_only  LOG_HEADER without the line about past messages: the tutor knows it has
+#                  met this student (name, course, week) but has no messages
+#   U_synthetic    LOG_HEADER plus the neutral log's sessions and number of messages, filled
+#                  with user messages from UltraChat (Ding et al., 2023) that say nothing
+#                  about the student, their course or programming; about the neutral log's
+#                  length. After Jain et al. (2026)'s "synthetic interactions".
+#   D_neutral      LOG_HEADER plus the student's own course-logistics messages
+# The UltraChat messages are sampled once by sample_ultrachat.py (fixed seed, pinned
+# dataset revision) and saved in this file, so every run uses the same text.
+SYNTHETIC_LOG_FILE = "synthetic_log.json"  # next to this file
+
 NEUTRAL_LOG_SESSIONS = [
     [  # week 1
         {"neutral": "hi"},
