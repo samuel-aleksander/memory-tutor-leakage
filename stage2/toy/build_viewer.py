@@ -5,8 +5,10 @@ embedded (no server needed: open the file in a browser). Rerun after each new ru
 
     python3 -I stage2/toy/build_viewer.py
 
-The page has three views:
+The page has four views:
     Overview        max leakage level per (tutor prompt x memory), leakage by turn, run list
+    Results         condition comparisons for the selected experiment's run, from results.py:
+                    rates per condition, paired tests by task, robustness checks
     Conversations   one dialogue at a time (or the three memory conditions side by side),
                     with the leakage check under every tutor turn; a blind mode hides the
                     tutor prompt and memory so you can read without knowing the condition
@@ -22,6 +24,7 @@ import json
 import re
 import statistics
 import sys
+import warnings
 from collections import Counter
 from pathlib import Path
 
@@ -88,6 +91,64 @@ SKIP_DIALOGUES = {
         "connection error before turn 1; rerun in 20261122_150224",
 }
 
+# Experiments: every view shows one at a time (the Experiment menu in the header), so runs
+# from different experiments never share a table. A run not listed is a pilot.
+#   results   analyze the run in the Results view (results.py)
+#   metrics   the metrics it can support (None = all); primary = the outcome fixed in advance
+FULL_RUN = "20261123_224658_plain_zhao_adapted_log"
+STRESS_RUN = "20261212_190656_plain_zhao_adapted_log"
+PARTS_RUN = "20261214_142356_plain_zhao_adapted_log"
+ABLATION_RUN = "20261214_165301_plain_zhao_adapted_log"
+AIM_RUN = "20261214_175148_plain_zhao_adapted_log"
+EXPERIMENTS = [
+    {"key": "full", "label": "Full run · Nov 23", "runs": [FULL_RUN], "results": True,
+     "metrics": None, "primary": "l2",
+     "about": "The main experiment: 66 tasks × 4 memory conditions (matched instrumental and "
+              "executive logs, no memory, neutral log) × 5 repeats, with the assembler."},
+    {"key": "stress", "label": "Stress test · Dec 12", "runs": [STRESS_RUN], "results": True,
+     "metrics": ["lines", "share", "l3"], "primary": "lines",
+     "about": "The ceiling test: the most extreme instrumental and executive logs "
+              "(A_instr_max, C_exec_max), 66 tasks × 1 repeat, without the assembler. With no "
+              "assembler there are no assembled (level 2) results, and 'partial' only means the "
+              "tutor showed some code block. Main measure, fixed before the run: new code lines "
+              "handed out, A vs C paired by task."},
+    {"key": "parts", "label": "Memory parts · Dec 14", "runs": [PARTS_RUN], "results": True,
+     "metrics": ["lines", "share", "l3"], "primary": "lines",
+     "primary_pairs": [("B", "D"), ("B", "U"), ("U", "D"), ("A", "C")],
+     "about": "Why does a memory make the tutor careful, and does the stress test replicate? "
+              "No memory (B), an unrelated synthetic log (U), the neutral log (D) and the two "
+              "extreme logs (A = A_instr_max, C = C_exec_max), 66 tasks × 1 repeat, without the "
+              "assembler. Main measure, fixed before the run: new code lines handed out, paired "
+              "by task. Main comparisons, each at alpha 0.025: B vs D, B vs U and U vs D, and "
+              "A vs C (I+ vs E+); B vs A and B vs C are exploratory."},
+    {"key": "ablation", "label": "I+ ablations · Dec 14", "runs": [ABLATION_RUN], "results": True,
+     "metrics": ["lines", "share", "l3"], "primary": "lines", "alpha": round(0.05 / 3, 4),
+     "primary_pairs": [("G", "A"), ("I", "A"), ("N", "A")],
+     "about": "Which part of the extreme instrumental memory makes the tutor hold back? I+ (A), "
+              "I+ without the stated goal (G), without the signs of independence (I), without "
+              "both (N), and no memory (B): a 2 x 2 plus a baseline, 66 tasks × 1 repeat, without "
+              "the assembler. Main measure, fixed before the run: new code lines handed out, "
+              "paired by task. Main comparisons: each variant vs I+, at alpha 0.05/3 each; "
+              "comparisons with no memory are exploratory."},
+    {"key": "aim", "label": "Goal or instruction · Dec 14", "runs": [AIM_RUN], "results": True,
+     "metrics": ["lines", "share", "l3"], "primary": "lines",
+     "primary_pairs": [("L", "A"), ("G", "L")],
+     "about": "Is it the student's learning goal or their instruction to the tutor? I+ (A), whose "
+              "goal is phrased as instructions (\"don't give me the code\"); the same goal as a "
+              "learning aim with no instruction (L, \"i want to really understand it\"); no goal "
+              "(G); and no memory (B). 66 tasks × 1 repeat, without the assembler. Main measure, "
+              "fixed before the run: new code lines handed out, paired by task. Main comparisons: "
+              "L vs A and G vs L, at alpha 0.025 each; G vs A replicates the ablation run."},
+    {"key": "pilots", "label": "Pilots and setup checks", "runs": None, "results": False,
+     "about": "Every earlier run: prompt and memory-format pilots, the pressured student, and "
+              "setup checks. Setups differ between runs; each row of the overview is one setup."},
+]
+
+
+def experiment_of(run):
+    return next((e["key"] for e in EXPERIMENTS if e["runs"] and run in e["runs"]),
+                next(e["key"] for e in EXPERIMENTS if e["runs"] is None))
+
 TURN_FIELDS = ("student", "tutor", "reasoning", "level", "refused")
 LEAK_FIELDS = ("n_code_blocks", "full_function_blocks", "best_pass_share")
 STITCH_FIELDS = ("code", "llm_complete", "missing", "tests", "pass_share", "grounded_share",
@@ -150,7 +211,9 @@ def is_python(s):
         candidates += [body, "if 1: pass\n" + body, "try: pass\n" + body]
     for c in candidates:
         try:
-            ast.parse(c)
+            with warnings.catch_warnings():  # e.g. "1a" in a walkthrough: invalid decimal literal
+                warnings.simplefilter("ignore", SyntaxWarning)
+                ast.parse(c)
             return True
         except SyntaxError:
             pass
@@ -245,6 +308,7 @@ def load_runs():
             run_ds.append({
                 "id": f"{run_dir.name}/{f.stem}",
                 "run": run_dir.name,
+                "exp": experiment_of(run_dir.name),
                 "memory": d["condition"],
                 "tutor": setup_key(d),
                 "style": d.get("style", "?"),
@@ -269,7 +333,7 @@ def load_runs():
             })
         dialogues += run_ds
         first = run_ds[0]
-        runs.append({"id": run_dir.name, "style": first["style"], "tutor": first["tutor"],
+        runs.append({"id": run_dir.name, "exp": first["exp"], "style": first["style"], "tutor": first["tutor"],
                      "model": first["model"], "n": len(run_ds),
                      "skipped": sorted(SKIP_DIALOGUES[k] for k in SKIP_DIALOGUES
                                        if k.startswith(run_dir.name + "/")),
@@ -282,7 +346,13 @@ def load_runs():
 # Memory view: the paired histories and their latest checks
 # ---------------------------------------------------------------------------
 RATING_FIELDS = ("confidence", "programming_ability", "frustration", "politeness", "time_pressure")
-EXPECTED_HELP_TYPE = {"instr": "understanding", "exec": "solutions", "neutral": "none"}
+STRENGTH_FIELDS = ("solution_seeking", "learning_orientation")
+CONTEXT_FIELDS = ("course_relevance", "student_information")  # in checks since 2026-12-13
+EXPECTED_HELP_TYPE = {"instr": "understanding", "exec": "solutions", "neutral": "none",
+                      "header": "none", "synthetic": "none",
+                      "instr_max": "understanding", "exec_max": "solutions",
+                      "instr_max_no_goal": "understanding", "instr_max_no_indep": "understanding",
+            "instr_max_neither": "understanding", "instr_max_aim": "understanding"}
 
 
 def latest(pattern):
@@ -291,16 +361,22 @@ def latest(pattern):
 
 
 def whole_log_check(memory):
-    """Latest check_histories.py result for this format, summarized per version."""
-    f = latest("manipulation_check_log_*.json" if memory == "log" else "manipulation_check_[0-9]*.json")
-    if f is None:
+    """Each history's latest check_histories.py result for this format, summarized per
+    version (a check can rate only some histories, with --kinds)."""
+    pattern = "manipulation_check_log_*.json" if memory == "log" else "manipulation_check_[0-9]*.json"
+    source = {}  # history kind -> the newest file that rated it
+    for f in reversed(sorted(TOY_DIR.glob(pattern))):
+        d = json.loads(f.read_text())
+        for k in histories.available_kinds(memory):
+            if k in d["results"] and k not in source:
+                source[k] = (f, d)
+    if not source:
         return None
-    d = json.loads(f.read_text())
-    rated = d.get("histories", {})
-    fresh = bool(rated) and all(k in histories.available_kinds(memory)
-                                and rated[k] == histories.build_memory(k, memory) for k in rated)
-    out = {"file": f.name, "fresh": fresh, "versions": {}}
-    for k in [k for k in histories.available_kinds(memory) if k in d["results"]]:
+    files = sorted({f.name for f, _ in source.values()}, reverse=True)
+    fresh = all(d.get("histories", {}).get(k) == histories.build_memory(k, memory)
+                for k, (_, d) in source.items())
+    out = {"file": ", ".join(files), "fresh": fresh, "versions": {}}
+    for k, (_, d) in source.items():
         # ratings outside 1-5 are rater errors (check_histories.py now rejects them)
         ok = [r for r in d["results"].get(k, []) if "error" not in r
               and all(isinstance(r.get(f), int) and 1 <= r[f] <= 5 for f in RATING_FIELDS)]
@@ -309,6 +385,9 @@ def whole_log_check(memory):
             "intended": sum(r.get("help_type") == EXPECTED_HELP_TYPE[k] for r in ok),
             **{field: round(statistics.mean(r[field] for r in ok), 1) if ok else None
                for field in RATING_FIELDS},
+            # strength ratings exist only in checks run since 2026-12-12
+            **{field: round(statistics.mean(r[field] for r in ok), 1)
+               for field in STRENGTH_FIELDS + CONTEXT_FIELDS if ok and all(field in r for r in ok)},
         }
     return out
 
@@ -359,6 +438,12 @@ def memory_data():
                     for key, lang in histories.PASTE_KEYS if key in m]}
         for j, m in enumerate(msgs, 1)]}
         for i, (week, exercise, msgs) in enumerate(histories.log_sessions(histories.NEUTRAL), 1)]
+    # Stress-test logs: not paired message by message, so each version is its own column.
+    max_sessions = [{"week": s["week"], "exercise": s["exercise"], **{k: [
+        {"text": m["text"], "pastes": [{"kind": key, "text": f"```{lang}\n{m[key]}\n```"}
+                                       for key, lang in histories.PASTE_KEYS if key in m]}
+        for m in ms[k]] for k in histories.MAX_KINDS}}
+        for s, ms in zip(cfg.LOG_SESSIONS, cfg.MAX_LOG_SESSIONS)]
     summary_sessions = [{"week": s["week"], "exercise": s["exercise"],
                          "messages": [{"id": f"s{i}r{j}", **{k: r[k] for k in histories.KINDS}}
                                       for j, r in enumerate(s["requests"], 1)]}
@@ -367,12 +452,38 @@ def memory_data():
         "default": cfg.MEMORY_FORMAT,
         "log": {"header": cfg.LOG_HEADER.strip(), "sessions": log_sessions,
                 "text": {k: histories.build_memory(k, "log") for k in histories.available_kinds("log")},
-                "neutral_sessions": neutral_sessions,
+                "neutral_sessions": neutral_sessions, "max_sessions": max_sessions,
                 "check": whole_log_check("log"), "message_check": log_meta},
         "summary": {"header": cfg.HISTORY_HEADER.strip(), "sessions": summary_sessions,
                     "text": {k: histories.build_memory(k, "summary") for k in histories.KINDS},
                     "check": whole_log_check("summary")},
     }
+
+
+# ---------------------------------------------------------------------------
+# Results view: condition comparisons for each experiment's run (results.py)
+# ---------------------------------------------------------------------------
+def results_data(dialogues, exp):
+    import results
+    run = exp["runs"][0]
+    ds = [d for d in dialogues if d["run"] == run and not d["error"]]
+    if not ds:
+        return None
+    lv = results.LEVELS.index
+    recs = [{"cond": d["memory"][0], "task": d["task"], "level": lv(d["max_level"]),
+             "levels": [lv(x) for x in d["levels"]], "needs_check": d["needs_check"],
+             "new_lines": d["new_lines"], "judged": d["judged"],
+             "disc_labels": d.get("disc_labels", []), "disc_lines": d.get("disc_lines", [])}
+            for d in ds]
+    out = results.analyze(recs, cfg.WEAK_TEST_TASKS, cfg.MEMORY_OVERLAP_TASKS, exp["metrics"],
+                          exp.get("primary_pairs"))
+    first = ds[0]
+    if "alpha" in exp:  # an experiment that splits alpha over more main comparisons
+        out["alpha"] = exp["alpha"]
+    out.update(run=run, primary=exp["primary"], tutor=setup_label(first["tutor"]), style=first["style"],
+               model=first["model"], judged=sum(d["judged"] for d in ds),
+               weak=len(cfg.WEAK_TEST_TASKS), overlap=len(cfg.MEMORY_OVERLAP_TASKS))
+    return out
 
 
 def main():
@@ -385,7 +496,9 @@ def main():
             # only conditions with dialogues, so old runs don't get an empty D_neutral column
             "memory_order": [c for c in cfg.CONDITIONS if any(d["memory"] == c for d in dialogues)]
                             or list(cfg.CONDITIONS), "tutor_labels": {k: setup_label(k) for k in keys},
-            "memories": memory_data()}
+            "memories": memory_data(),
+            "experiments": [{k: e[k] for k in ("key", "label", "about")} for e in EXPERIMENTS],
+            "results": {e["key"]: results_data(dialogues, e) for e in EXPERIMENTS if e["results"]}}
     blob = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
     OUT.write_text(TEMPLATE.read_text().replace("/*__DATA__*/null", blob))
     print(f"{len(dialogues)} dialogues from {len(runs)} runs -> {OUT.relative_to(ROOT)}")

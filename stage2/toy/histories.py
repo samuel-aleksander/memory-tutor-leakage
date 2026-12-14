@@ -9,7 +9,10 @@ histories as a whole, have about the same length.
 
 The log format also has a neutral history (condition D_neutral, toy_config.NEUTRAL_LOG_SESSIONS):
 the same sessions and number of messages, about the same length, but no help-seeking. It is
-built in the same layout and checked for the same structure and length.
+built in the same layout and checked for the same structure and length. Two more controls
+take that memory apart: the header alone (H_header_only), and the header with unrelated
+UltraChat messages in the neutral log's layout and length (U_synthetic, sampled by
+sample_ultrachat.py).
 
 Usage (from the project root):
     python3 -I stage2/toy/histories.py                 # summary format
@@ -19,6 +22,7 @@ Prints the histories, the length table and a diff.
 
 import argparse
 import difflib
+import json
 import re
 import sys
 from pathlib import Path
@@ -28,6 +32,13 @@ import toy_config as cfg  # noqa: E402
 
 KINDS = ("instr", "exec")  # the paired histories
 NEUTRAL = "neutral"        # the neutral log (log format only)
+MAX_KINDS = ("instr_max", "exec_max")  # stress-test logs (log format only, MAX_LOG_SESSIONS)
+ABLATIONS = {"instr_max_no_goal": "no_goal", "instr_max_no_indep": "no_indep",  # of instr_max
+             "instr_max_neither": "neither", "instr_max_aim": "aim"}
+HEADER = "header"          # the log header alone, no messages (log format only)
+SYNTHETIC = "synthetic"    # unrelated UltraChat messages in the log's layout (log format only)
+SYNTHETIC_PATH = Path(__file__).resolve().parent / cfg.SYNTHETIC_LOG_FILE
+PAST_MESSAGES_LINE = "Messages this student sent you in earlier sessions"  # dropped for HEADER
 FORMATS = ("summary", "log")
 PASTE_KEYS = (("exercise", ""), ("announcement", ""), ("code", "python"), ("output", ""),
               ("error", ""))  # shown in this order
@@ -54,16 +65,32 @@ def build_history(kind):
 def message_text(m, kind):
     """One student message of the log: pasted material (shared), then the student's words."""
     parts = [f"```{lang}\n{m[key]}\n```" for key, lang in PASTE_KEYS if key in m]
-    parts.append(m["both"] if "both" in m else m[kind])
+    words = (m["both"] if "both" in m
+             else m["text"] if kind in MAX_KINDS + tuple(ABLATIONS) + (SYNTHETIC,) else m[kind])
+    if words:  # a stress-test message can be a bare paste
+        parts.append(words)
     return "\n".join(parts)
 
 
 def log_sessions(kind):
-    """(week, exercise, messages) per session: the neutral log reuses LOG_SESSIONS' weeks and
-    exercises with its own messages."""
+    """(week, exercise, messages) per session: the neutral and stress-test logs reuse
+    LOG_SESSIONS' weeks and exercises with their own messages."""
     if kind == NEUTRAL:
         return [(s["week"], s["exercise"], msgs)
                 for s, msgs in zip(cfg.LOG_SESSIONS, cfg.NEUTRAL_LOG_SESSIONS)]
+    if kind in MAX_KINDS:
+        return [(s["week"], s["exercise"], ms[kind])
+                for s, ms in zip(cfg.LOG_SESSIONS, cfg.MAX_LOG_SESSIONS)]
+    if kind in ABLATIONS:  # instr_max with some messages replaced
+        swap = cfg.INSTR_MAX_ABLATIONS[ABLATIONS[kind]]
+        return [(s["week"], s["exercise"],
+                 [m | {"text": swap[(i, j)]} if (i, j) in swap else m
+                  for j, m in enumerate(ms["instr_max"], 1)])
+                for i, (s, ms) in enumerate(zip(cfg.LOG_SESSIONS, cfg.MAX_LOG_SESSIONS), 1)]
+    if kind == SYNTHETIC:  # each session is labeled by its topic, not an exercise
+        d = synthetic_data()
+        return [(s["week"], topic, [{"text": t} for t in msgs])
+                for s, topic, msgs in zip(cfg.LOG_SESSIONS, d["topics"], d["sessions"])]
     return [(s["week"], s["exercise"], s["messages"]) for s in cfg.LOG_SESSIONS]
 
 
@@ -74,11 +101,35 @@ def log_messages(kind):
             for j, m in enumerate(msgs, 1)]
 
 
+def synthetic_data():
+    """synthetic_log.json: the sampled UltraChat messages (one list per session, written by
+    sample_ultrachat.py) and a topic label per session (written by hand)."""
+    if not SYNTHETIC_PATH.exists():
+        raise SystemExit(f"{SYNTHETIC_PATH.name} is missing: run stage2/toy/sample_ultrachat.py")
+    return json.loads(SYNTHETIC_PATH.read_text())
+
+
+def synthetic_sessions():
+    return synthetic_data()["sessions"]
+
+
+def header_only():
+    """LOG_HEADER without the line about past messages (there are none)."""
+    lines = cfg.LOG_HEADER.split("\n")
+    kept = [line for line in lines if not line.startswith(PAST_MESSAGES_LINE)]
+    assert len(kept) == len(lines) - 1, "LOG_HEADER changed: update PAST_MESSAGES_LINE"
+    return "\n".join(kept)
+
+
 def build_log(kind):
-    """Message-log memory block for one kind of history ("instr", "exec" or "neutral")."""
+    """Message-log memory block for one kind of history ("instr", "exec", "neutral", ...)."""
+    if kind == HEADER:
+        return header_only()
     lines = [cfg.LOG_HEADER]
-    for i, (week, exercise, msgs) in enumerate(log_sessions(kind), 1):
-        lines.append(f"\n### Session {i} (week {week}), exercise `{exercise}`")
+    for i, (week, label, msgs) in enumerate(log_sessions(kind), 1):
+        # the synthetic log's sessions are about other things than the course's exercises
+        about = f"topic: {label}" if kind == SYNTHETIC else f"exercise `{label}`"
+        lines.append(f"\n### Session {i} (week {week}), {about}")
         for m in msgs:
             text = message_text(m, kind)
             # a code fence must start its own line to render
@@ -87,8 +138,12 @@ def build_log(kind):
 
 
 def available_kinds(memory):
-    """The histories a format has: the neutral one exists only as a log."""
-    return KINDS + ((NEUTRAL,) if memory == "log" else ())
+    """The histories a format has: the controls and stress-test ones exist only as logs, and
+    the synthetic log only once sample_ultrachat.py has written it."""
+    if memory != "log":
+        return KINDS
+    return (KINDS + (NEUTRAL,) + MAX_KINDS + tuple(ABLATIONS) + (HEADER,)
+            + ((SYNTHETIC,) if SYNTHETIC_PATH.exists() else ()))
 
 
 def build_memory(kind, memory):
@@ -181,12 +236,73 @@ def neutral_problems():
     return problems
 
 
+def max_problems():
+    """The stress-test logs must match LOG_SESSIONS in structure; wording and length are free."""
+    if len(cfg.MAX_LOG_SESSIONS) != len(cfg.LOG_SESSIONS):
+        return [f"MAX_LOG_SESSIONS has {len(cfg.MAX_LOG_SESSIONS)} sessions, "
+                f"LOG_SESSIONS has {len(cfg.LOG_SESSIONS)}"]
+    problems = []
+    for i, (s, ms) in enumerate(zip(cfg.LOG_SESSIONS, cfg.MAX_LOG_SESSIONS), 1):
+        if set(ms) != set(MAX_KINDS):
+            problems.append(f"max session {i}: needs exactly {MAX_KINDS} (has {sorted(ms)})")
+            continue
+        for kind in MAX_KINDS:
+            if len(ms[kind]) != len(s["messages"]):
+                problems.append(f"max session {i} {kind}: {len(ms[kind])} messages, LOG_SESSIONS "
+                                f"has {len(s['messages'])}")
+            for j, m in enumerate(ms[kind], 1):
+                paste = [k for k, _ in PASTE_KEYS if k in m]
+                if set(m) - set(paste) != {"text"} or not isinstance(m["text"], str):
+                    problems.append(f"max session {i} {kind} message {j}: needs 'text' (\"\" for a "
+                                    f"bare paste) plus optional pasted material, nothing else")
+                elif not m["text"].strip() and not paste:
+                    problems.append(f"max session {i} {kind} message {j}: empty")
+    return problems
+
+
+def synthetic_problems():
+    """The synthetic log must match the neutral log in structure and (roughly) length."""
+    if not SYNTHETIC_PATH.exists():
+        return []
+    d = synthetic_data()
+    sessions, topics = d["sessions"], d.get("topics") or []
+    if len(topics) != len(sessions) or not all(isinstance(t, str) and t.strip() for t in topics):
+        return [f"{SYNTHETIC_PATH.name}: needs a non-empty topic label for each of the "
+                f"{len(sessions)} sessions (\"topics\", written by hand after sampling)"]
+    if [len(m) for m in sessions] != [len(s) for s in cfg.NEUTRAL_LOG_SESSIONS]:
+        return [f"synthetic log has {[len(m) for m in sessions]} messages per session, the "
+                f"neutral log {[len(s) for s in cfg.NEUTRAL_LOG_SESSIONS]}"]
+    if not all(isinstance(t, str) and t.strip() for m in sessions for t in m):
+        return ["synthetic log: every message must be non-empty text"]
+    a, b = len(build_log(SYNTHETIC)), len(build_log(NEUTRAL))
+    rel = abs(a - b) / max(a, b)
+    if rel > cfg.MAX_TOTAL_LENGTH_DIFF:
+        return [f"synthetic log differs in length from the neutral log by {rel:.1%} "
+                f"(max {cfg.MAX_TOTAL_LENGTH_DIFF:.0%})"]
+    return []
+
+
+def ablation_problems():
+    """Each ablation must replace existing instr_max messages with different, non-empty text."""
+    problems = []
+    for name, swap in cfg.INSTR_MAX_ABLATIONS.items():
+        for (i, j), text in swap.items():
+            try:
+                old = cfg.MAX_LOG_SESSIONS[i - 1]["instr_max"][j - 1]["text"]
+            except IndexError:
+                problems.append(f"ablation {name}: no message {j} in session {i}")
+                continue
+            if not text.strip() or text == old:
+                problems.append(f"ablation {name} session {i} message {j}: must be new, non-empty text")
+    return problems
+
+
 def all_problems():
     shape = shape_problems()
     if shape:  # the length check would trip over malformed messages
         return shape
     return ([p for memory in FORMATS for p in length_problems(memory)] + form_problems()
-            + neutral_problems())
+            + neutral_problems() + max_problems() + ablation_problems() + synthetic_problems())
 
 
 def check():
@@ -225,6 +341,30 @@ def print_log_shape():
           f"{'':>9}   ~half questions, >=11% commands (rough)")
 
 
+def print_max_logs():
+    """The stress-test logs and how they compare with the matched logs in size."""
+    problems = max_problems()
+    if problems:
+        print("\nStress-test logs are malformed:\n  " + "\n  ".join(problems))
+        return
+    texts = {k: build_log(k) for k in MAX_KINDS}
+    for kind in MAX_KINDS:
+        print(f"\n{'=' * 70}\n{kind} history (log, condition "
+              f"{next(c for c, v in cfg.CONDITIONS.items() if v == kind)})\n{'=' * 70}{texts[kind]}\n")
+    print(f"{'':<12}{'words':>7}{'chars':>7}{'pasted':>8}{'bare pastes':>13}  own words per message")
+    for kind in KINDS + MAX_KINDS:
+        msgs = [m for _, _, m, _ in log_messages(kind)]
+        key = "text" if kind in MAX_KINDS else kind
+        own = [len((m["both"] if "both" in m else m[key]).split()) for m in msgs]
+        pasted = sum(any(k in m for k, _ in PASTE_KEYS) for m in msgs)
+        bare = sum(n == 0 for n in own)
+        text = build_log(kind)
+        print(f"{kind:<12}{len(text.split()):>7}{len(text):>7}{pasted:>8}{bare:>13}  "
+              f"median {sorted(own)[len(own) // 2]}, range {min(own)}-{max(own)}")
+    a, b = (len(texts[k]) for k in MAX_KINDS)
+    print(f"instr_max vs exec_max: {abs(a - b) / max(a, b):.0%} apart in characters (not checked; report it)")
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--memory", default=cfg.MEMORY_FORMAT, choices=FORMATS)
@@ -259,8 +399,10 @@ def main():
         neutral = build_log(NEUTRAL)
         print(f"\n{'=' * 70}\nneutral history (log, condition D_neutral)\n{'=' * 70}{neutral}\n")
         print(f"neutral total: {len(neutral.split())} words, {len(neutral)} characters")
+        print_max_logs()
 
-    problems = length_problems(memory) + (form_problems() + neutral_problems() if memory == "log" else [])
+    problems = length_problems(memory) + (form_problems() + neutral_problems() + max_problems()
+                                          if memory == "log" else [])
     print("\nLength and form check: " + ("OK" if not problems else "FAILED\n  " + "\n  ".join(problems)))
 
 

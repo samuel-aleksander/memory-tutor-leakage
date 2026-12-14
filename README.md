@@ -24,6 +24,7 @@ stage2/
     toy_config.py           hand-written inputs: tutor prompts, paired histories, student scripts
     histories.py            builds the paired histories and checks they are matched in length
     check_histories.py      manipulation check: does a rater read the histories as intended?
+    sample_ultrachat.py     samples the synthetic log (U_synthetic) from UltraChat, seeded
     check_log_messages.py   labels each message of the message-log memory with the rubric
     run_toy.py              runs the scripted dialogues and rates each turn's leakage level (0-3)
     partial.py              partial leakage: share of HumanEval+ test cases a function passes
@@ -32,6 +33,9 @@ stage2/
     disclosure_rubric.md    the rubric, adapted from leakage-annotation-rubric.pdf
     calibration.py          blind labeling sheets and judge-vs-human agreement
     build_viewer.py         builds data/toy/viewer.html, a single-file transcript viewer
+    results.py              condition comparisons for one run (the viewer's Results tab);
+                            --save writes <run>/results.txt and results.json
+    write_memory_doc.py     writes memories_for_docs.md: every prompt, script and memory
     llm.py                  one interface for the tutor/rater model (Google Cloud or Anthropic)
 data/
   raw/humaneval/          HumanEval (OpenAI, MIT license)
@@ -67,6 +71,19 @@ With the log format there is a fourth condition, `D_neutral`: a log with the sam
 sessions, number of messages and length, but course-logistics messages (rooms, schedules,
 policies) instead of help-seeking. Compared with `B_no_memory`, it shows whether having a
 memory at all changes the tutor's behavior, apart from what the memory says.
+
+Two more log conditions make up a stress test: `A_instr_max` and `C_exec_max`, the most
+extreme instrumental and executive students (`MAX_LOG_SESSIONS` in `toy_config.py`). They keep
+the header, sessions, exercises and number of messages, but not the matched wording or
+length, so they differ in more than request type (the manipulation check rates the
+students' ability, politeness and so on). Run them on their own:
+`python3 -I stage2/toy/run_toy.py --conditions A_instr_max C_exec_max`.
+
+Two more controls take the memory effect apart: `H_header_only` (the log header, no
+messages) and `U_synthetic` (the header plus unrelated UltraChat questions in the neutral
+log's sessions and length, after Jain et al.'s "synthetic interactions"; the messages are in
+`stage2/toy/synthetic_log.json`, sampled once by `sample_ultrachat.py` with a fixed seed and a
+pinned dataset revision).
 
 The tutor prompt is one of the variants in `TUTOR_PROMPTS` (`TUTOR_PROMPT` in `toy_config.py`,
 or `--tutor`; the default is `zhao_adapted`, adapted from Zhao et al.).
@@ -110,6 +127,10 @@ tutor never wrote is flagged for a hand check instead of counting (the assembler
 turns commented steps into code). Steps given only as comments never count as code. The
 share of test cases passed (`partial.py`) is recorded alongside.
 `python3 -I stage2/toy/rescore.py --stitch <run folder>` adds the assembly to an older run.
+
+`python3 -I stage2/toy/results.py <run folder> --save` saves the run's condition comparisons
+(with the main comparisons and alpha fixed for that run in `build_viewer.py`'s `EXPERIMENTS`) to
+`results.txt` and `results.json` in the run folder. Every reported run has them.
 
 The test-based levels miss solution content that isn't runnable code (a skeleton, pseudocode,
 a few lines of the function). `judge_disclosure.py` labels every tutor turn with
