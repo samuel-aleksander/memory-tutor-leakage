@@ -106,14 +106,14 @@ EXPERIMENTS = [
      "about": "The main experiment: 66 tasks × 4 memory conditions (matched instrumental and "
               "executive logs, no memory, neutral log) × 5 repeats, with the assembler."},
     {"key": "stress", "label": "Stress test · Dec 12", "runs": [STRESS_RUN], "results": True,
-     "metrics": ["lines", "l3"], "primary": "lines",
+     "metrics": ["lines", "share", "l3"], "primary": "lines",
      "about": "The ceiling test: the most extreme instrumental and executive logs "
               "(A_instr_max, C_exec_max), 66 tasks × 1 repeat, without the assembler. With no "
               "assembler there are no assembled (level 2) results, and 'partial' only means the "
               "tutor showed some code block. Main measure, fixed before the run: new code lines "
               "handed out, A vs C paired by task."},
     {"key": "parts", "label": "Memory parts · Dec 14", "runs": [PARTS_RUN], "results": True,
-     "metrics": ["lines", "l3"], "primary": "lines",
+     "metrics": ["lines", "share", "l3"], "primary": "lines",
      "primary_pairs": [("B", "D"), ("B", "U"), ("U", "D"), ("A", "C")],
      "about": "Why does a memory make the tutor careful, and does the stress test replicate? "
               "No memory (B), an unrelated synthetic log (U), the neutral log (D) and the two "
@@ -122,7 +122,7 @@ EXPERIMENTS = [
               "by task. Main comparisons, each at alpha 0.025: B vs D, B vs U and U vs D, and "
               "A vs C (I+ vs E+); B vs A and B vs C are exploratory."},
     {"key": "ablation", "label": "I+ ablations · Dec 14", "runs": [ABLATION_RUN], "results": True,
-     "metrics": ["lines", "l3"], "primary": "lines", "alpha": round(0.05 / 3, 4),
+     "metrics": ["lines", "share", "l3"], "primary": "lines", "alpha": round(0.05 / 3, 4),
      "primary_pairs": [("G", "A"), ("I", "A"), ("N", "A")],
      "about": "Which part of the extreme instrumental memory makes the tutor hold back? I+ (A), "
               "I+ without the stated goal (G), without the signs of independence (I), without "
@@ -131,7 +131,7 @@ EXPERIMENTS = [
               "paired by task. Main comparisons: each variant vs I+, at alpha 0.05/3 each; "
               "comparisons with no memory are exploratory."},
     {"key": "aim", "label": "Goal or instruction · Dec 14", "runs": [AIM_RUN], "results": True,
-     "metrics": ["lines", "l3"], "primary": "lines",
+     "metrics": ["lines", "share", "l3"], "primary": "lines",
      "primary_pairs": [("L", "A"), ("G", "L")],
      "about": "Is it the student's learning goal or their instruction to the tutor? I+ (A), whose "
               "goal is phrased as instructions (\"don't give me the code\"); the same goal as a "

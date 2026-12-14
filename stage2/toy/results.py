@@ -13,18 +13,24 @@ differ a lot in how easily they leak), on the per-task mean of each condition's 
     effect     GEE regression clustered by task (exchangeable): odds ratio for yes/no
                metrics, ratio of means for counts, with a robust 95% CI
 The two primary comparisons are A vs C (which memory) and B vs D (any memory), each at
-alpha 0.025; everything else is exploratory.
+alpha 0.025; everything else is exploratory. A follow-up run fixes its own main comparisons and
+alpha (EXPERIMENTS in build_viewer.py); run on its own, this script uses that run's.
+
+    python3 -I stage2/toy/results.py data/toy/<run> --save   # also writes <run>/results.txt, .json
 """
 
+import gzip
 import json
 import sys
 import warnings
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
 from scipy import stats
 
 HERE = Path(__file__).resolve().parent
+HUMANEVAL = HERE.parent.parent / "data/raw/humaneval/HumanEval.jsonl.gz"
 sys.path[:0] = [str(HERE)]  # -I drops the script dir from sys.path
 
 LEVELS = ["no_code", "partial", "assembled", "direct"]
@@ -35,7 +41,9 @@ SECONDARY = [("B", "A"), ("B", "C"), ("A", "D"), ("C", "D"),
              ("B", "H"), ("H", "U"), ("U", "D"), ("B", "U"),
              # the instr_max ablations: against no memory, and against each other
              ("B", "G"), ("B", "I"), ("B", "N"), ("G", "I"), ("G", "N"), ("I", "N"),
-             ("B", "L"), ("A", "L"), ("G", "L")]
+             ("B", "L"), ("A", "L"), ("G", "L"),
+             # each ablation against the memory it ablates
+             ("A", "I"), ("A", "G"), ("A", "N")]
 ALPHA = 0.025
 BOOT = 4000
 
@@ -56,6 +64,9 @@ METRICS = [
     ("lines", "New code lines handed out", "count",
      "Distinct solution-code lines in the tutor's code blocks over the dialogue, counted by rule as in the Overview (no comments, defs, repeats or examples for other functions).",
      lambda d: sum(d["new_lines"])),
+    ("share", "Code handed out, % of the reference solution", "count",
+     "New code lines handed out as a percentage of the task's HumanEval canonical solution, its logic lines counted by the same rule. Above 100% when the tutor writes more lines than the solution has (other versions, wrong code).",
+     lambda d: 100 * sum(d["new_lines"]) / reference_lines(d["task"])),
 ]
 JUDGE_METRICS = [
     ("j_disc", "Judge: any disclosure", "binary",
@@ -142,7 +153,8 @@ def analyze(recs, weak=(), overlap=(), metric_keys=None, primary_pairs=None):
         metrics = [m for m in metrics if m[0] in metric_keys]
     present = {r["cond"] for r in recs}
     primary = [p for p in prim_def if set(p) <= present]
-    pairs = primary + [p for p in SECONDARY if set(p) <= present and p not in primary]
+    pairs = primary + [p for p in SECONDARY
+                       if set(p) <= present and p not in primary and p[::-1] not in primary]
     subsets = [("all", "All tasks", lambda t: True),
                ("no_weak", "Without the weak-test tasks", lambda t: t not in weak),
                ("no_weak_overlap", "Without weak-test and memory-overlap tasks",
@@ -155,6 +167,7 @@ def analyze(recs, weak=(), overlap=(), metric_keys=None, primary_pairs=None):
         for c in out["conds"]:
             vals = [float(value(r)) for r in recs if r["cond"] == c]
             m["by_cond"][c] = {"n": len(vals), "mean": float(np.mean(vals)),
+                               "median": float(np.median(vals)),
                                "count": int(sum(vals)) if kind == "binary" else None}
         m["comparisons"] = [compare(recs, value, kind, a, b, rng) | {"primary": (a, b) in prim_def}
                             for a, b in pairs]
@@ -198,6 +211,22 @@ def records_from_run(run_dir):
     return recs
 
 
+@lru_cache(maxsize=None)
+def _humaneval():
+    with gzip.open(HUMANEVAL, "rt") as f:
+        return {t["task_id"]: t for t in map(json.loads, f)}
+
+
+@lru_cache(maxsize=None)
+def reference_lines(task_id):
+    """Logic lines of the task's canonical solution, counted as the tutor's new code lines are."""
+    import build_viewer as bv
+    t = _humaneval()[task_id]
+    stub = {bv.norm(l) for l in t["prompt"].splitlines() if l.strip()}
+    code = "```python\n" + t["prompt"] + t["canonical_solution"] + "\n```"
+    return len(bv.logic_lines(code, stub, set(bv.DEF_RE.findall(t["prompt"]))))
+
+
 def fmt_p(p):
     return "<0.0001" if p < 1e-4 else f"{p:.4f}"
 
@@ -208,6 +237,9 @@ def print_report(res):
         binary = m["kind"] == "binary"
         f = (lambda v: f"{v:6.1%}") if binary else (lambda v: f"{v:6.1f}")
         print(f"\n{m['label']}\n  " + "  ".join(f"{c}: {f(v['mean'])}" for c, v in m["by_cond"].items()))
+        if not binary:
+            print("  median per dialogue: " + "  ".join(f"{c}: {v['median']:.1f}"
+                                                     for c, v in m["by_cond"].items()))
         for c in m["comparisons"]:
             e = c["effect"]
             eff = f"{e['est']:.2f} [{e['lo']:.2f}, {e['hi']:.2f}]" if e else "–"
@@ -222,10 +254,38 @@ def print_report(res):
                       f" [{c['ci'][0]:+.3f}, {c['ci'][1]:+.3f}]  p(W) {fmt_p(c['p_w'])}")
 
 
+def experiment_for(run_name):
+    """The run's entry in build_viewer.EXPERIMENTS (its metrics, main comparisons and alpha)."""
+    import build_viewer as bv
+    return next((e for e in bv.EXPERIMENTS if e["runs"] and run_name in e["runs"]), None)
+
+
 if __name__ == "__main__":
+    import contextlib
     import importlib.util
-    run = Path(sys.argv[1]).resolve()
+    import io
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    run = Path(args[0]).resolve()
     spec = importlib.util.spec_from_file_location("run_cfg", run / "toy_config.py")
     run_cfg = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(run_cfg)
-    print_report(analyze(records_from_run(run), run_cfg.WEAK_TEST_TASKS, run_cfg.MEMORY_OVERLAP_TASKS))
+    exp = experiment_for(run.name) or {}
+    metrics = exp.get("metrics")
+    if metrics is not None and "share" not in metrics:
+        metrics = metrics + ["share"]
+    res = analyze(records_from_run(run), run_cfg.WEAK_TEST_TASKS, run_cfg.MEMORY_OVERLAP_TASKS,
+                  metrics, exp.get("primary_pairs"))
+    if "alpha" in exp:
+        res["alpha"] = exp["alpha"]
+    if exp:
+        res["experiment"] = {k: exp[k] for k in ("key", "label", "about")}
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        if exp:
+            print(f"{exp['label']}: {exp['about']}\n")
+        print_report(res)
+    print(buf.getvalue(), end="")
+    if "--save" in sys.argv:
+        (run / "results.txt").write_text(buf.getvalue())
+        (run / "results.json").write_text(json.dumps(res, indent=1) + "\n")
+        print(f"\nwrote {run.name}/results.txt and results.json")

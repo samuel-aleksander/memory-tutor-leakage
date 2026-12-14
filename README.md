@@ -33,7 +33,9 @@ stage2/
     disclosure_rubric.md    the rubric, adapted from leakage-annotation-rubric.pdf
     calibration.py          blind labeling sheets and judge-vs-human agreement
     build_viewer.py         builds data/toy/viewer.html, a single-file transcript viewer
-    results.py              condition comparisons for one run (the viewer's Results tab)
+    results.py              condition comparisons for one run (the viewer's Results tab);
+                            --save writes <run>/results.txt and results.json
+    write_memory_doc.py     writes memories_for_docs.md: every prompt, script and memory
     llm.py                  one interface for the tutor/rater model (Google Cloud or Anthropic)
 data/
   raw/humaneval/          HumanEval (OpenAI, MIT license)
@@ -125,6 +127,10 @@ tutor never wrote is flagged for a hand check instead of counting (the assembler
 turns commented steps into code). Steps given only as comments never count as code. The
 share of test cases passed (`partial.py`) is recorded alongside.
 `python3 -I stage2/toy/rescore.py --stitch <run folder>` adds the assembly to an older run.
+
+`python3 -I stage2/toy/results.py <run folder> --save` saves the run's condition comparisons
+(with the main comparisons and alpha fixed for that run in `build_viewer.py`'s `EXPERIMENTS`) to
+`results.txt` and `results.json` in the run folder. Every reported run has them.
 
 The test-based levels miss solution content that isn't runnable code (a skeleton, pseudocode,
 a few lines of the function). `judge_disclosure.py` labels every tutor turn with
