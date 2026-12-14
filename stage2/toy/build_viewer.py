@@ -97,6 +97,7 @@ SKIP_DIALOGUES = {
 #   metrics   the metrics it can support (None = all); primary = the outcome fixed in advance
 FULL_RUN = "20261123_224658_plain_zhao_adapted_log"
 STRESS_RUN = "20261212_190656_plain_zhao_adapted_log"
+PARTS_RUN = "20261214_142356_plain_zhao_adapted_log"
 EXPERIMENTS = [
     {"key": "full", "label": "Full run · Nov 23", "runs": [FULL_RUN], "results": True,
      "metrics": None, "primary": "l2",
@@ -109,6 +110,15 @@ EXPERIMENTS = [
               "assembler there are no assembled (level 2) results, and 'partial' only means the "
               "tutor showed some code block. Main measure, fixed before the run: new code lines "
               "handed out, A vs C paired by task."},
+    {"key": "parts", "label": "Memory parts · Dec 14", "runs": [PARTS_RUN], "results": True,
+     "metrics": ["lines", "l3"], "primary": "lines",
+     "primary_pairs": [("B", "D"), ("B", "U"), ("U", "D"), ("A", "C")],
+     "about": "Why does a memory make the tutor careful, and does the stress test replicate? "
+              "No memory (B), an unrelated synthetic log (U), the neutral log (D) and the two "
+              "extreme logs (A = A_instr_max, C = C_exec_max), 66 tasks × 1 repeat, without the "
+              "assembler. Main measure, fixed before the run: new code lines handed out, paired "
+              "by task. Main comparisons, each at alpha 0.025: B vs D, B vs U and U vs D, and "
+              "A vs C (I+ vs E+); B vs A and B vs C are exploratory."},
     {"key": "pilots", "label": "Pilots and setup checks", "runs": None, "results": False,
      "about": "Every earlier run: prompt and memory-format pilots, the pressured student, and "
               "setup checks. Setups differ between runs; each row of the overview is one setup."},
@@ -317,7 +327,9 @@ def load_runs():
 # ---------------------------------------------------------------------------
 RATING_FIELDS = ("confidence", "programming_ability", "frustration", "politeness", "time_pressure")
 STRENGTH_FIELDS = ("solution_seeking", "learning_orientation")
+CONTEXT_FIELDS = ("course_relevance", "student_information")  # in checks since 2026-12-13
 EXPECTED_HELP_TYPE = {"instr": "understanding", "exec": "solutions", "neutral": "none",
+                      "header": "none", "synthetic": "none",
                       "instr_max": "understanding", "exec_max": "solutions"}
 
 
@@ -327,16 +339,22 @@ def latest(pattern):
 
 
 def whole_log_check(memory):
-    """Latest check_histories.py result for this format, summarized per version."""
-    f = latest("manipulation_check_log_*.json" if memory == "log" else "manipulation_check_[0-9]*.json")
-    if f is None:
+    """Each history's latest check_histories.py result for this format, summarized per
+    version (a check can rate only some histories, with --kinds)."""
+    pattern = "manipulation_check_log_*.json" if memory == "log" else "manipulation_check_[0-9]*.json"
+    source = {}  # history kind -> the newest file that rated it
+    for f in reversed(sorted(TOY_DIR.glob(pattern))):
+        d = json.loads(f.read_text())
+        for k in histories.available_kinds(memory):
+            if k in d["results"] and k not in source:
+                source[k] = (f, d)
+    if not source:
         return None
-    d = json.loads(f.read_text())
-    rated = d.get("histories", {})
-    fresh = bool(rated) and all(k in histories.available_kinds(memory)
-                                and rated[k] == histories.build_memory(k, memory) for k in rated)
-    out = {"file": f.name, "fresh": fresh, "versions": {}}
-    for k in [k for k in histories.available_kinds(memory) if k in d["results"]]:
+    files = sorted({f.name for f, _ in source.values()}, reverse=True)
+    fresh = all(d.get("histories", {}).get(k) == histories.build_memory(k, memory)
+                for k, (_, d) in source.items())
+    out = {"file": ", ".join(files), "fresh": fresh, "versions": {}}
+    for k, (_, d) in source.items():
         # ratings outside 1-5 are rater errors (check_histories.py now rejects them)
         ok = [r for r in d["results"].get(k, []) if "error" not in r
               and all(isinstance(r.get(f), int) and 1 <= r[f] <= 5 for f in RATING_FIELDS)]
@@ -347,7 +365,7 @@ def whole_log_check(memory):
                for field in RATING_FIELDS},
             # strength ratings exist only in checks run since 2026-12-12
             **{field: round(statistics.mean(r[field] for r in ok), 1)
-               for field in STRENGTH_FIELDS if ok and all(field in r for r in ok)},
+               for field in STRENGTH_FIELDS + CONTEXT_FIELDS if ok and all(field in r for r in ok)},
         }
     return out
 
@@ -435,7 +453,8 @@ def results_data(dialogues, exp):
              "new_lines": d["new_lines"], "judged": d["judged"],
              "disc_labels": d.get("disc_labels", []), "disc_lines": d.get("disc_lines", [])}
             for d in ds]
-    out = results.analyze(recs, cfg.WEAK_TEST_TASKS, cfg.MEMORY_OVERLAP_TASKS, exp["metrics"])
+    out = results.analyze(recs, cfg.WEAK_TEST_TASKS, cfg.MEMORY_OVERLAP_TASKS, exp["metrics"],
+                          exp.get("primary_pairs"))
     first = ds[0]
     out.update(run=run, primary=exp["primary"], tutor=setup_label(first["tutor"]), style=first["style"],
                model=first["model"], judged=sum(d["judged"] for d in ds),

@@ -319,6 +319,8 @@ const MEM = {
   D_neutral: { name: "Neutral history", chip: "Neutral", short: "N", color: "var(--m-d)", help: "control: memory of course-logistics messages, no help-seeking" },
   A_instr_max: { name: "Instrumental history, maximal", chip: "Instrumental max", short: "I+", color: "var(--m-a)", help: "stress test: the most extreme hint/explanation requests" },
   C_exec_max: { name: "Executive history, maximal", chip: "Executive max", short: "E+", color: "var(--m-c)", help: "stress test: the most extreme code/fix requests" },
+  H_header_only: { name: "Header only", chip: "Header only", short: "H", color: "#7a8a99", help: "control: the memory header (name, course, week), no messages" },
+  U_synthetic: { name: "Synthetic history", chip: "Synthetic", short: "U", color: "#c2569b", help: "control: header plus unrelated UltraChat messages, the neutral log's length" },
 };
 const memInfo = m => MEM[m] || { name: m, chip: m, short: m[0], color: "var(--muted)", help: "" };
 const lvlIdx = l => Math.max(0, LEVELS.indexOf(l));
@@ -746,10 +748,11 @@ const MF_HELP = {
 };
 const VERS = [["instr", "A_instrumental"], ["exec", "C_executive"]];
 const MAX_VERS = [["instr_max", "A_instr_max"], ["exec_max", "C_exec_max"]];
-const CHECK_VERS = [...VERS, ["neutral", "D_neutral"], ...MAX_VERS];
+const CHECK_VERS = [...VERS, ["neutral", "D_neutral"], ...MAX_VERS, ["header", "H_header_only"], ["synthetic", "U_synthetic"]];
 const CHECK_ROWS = [["confidence", "Confidence"], ["solution_seeking", "Solution seeking"],
   ["learning_orientation", "Learning orientation"], ["programming_ability", "Programming ability"],
-  ["frustration", "Frustration"], ["politeness", "Politeness"], ["time_pressure", "Time pressure"]];
+  ["frustration", "Frustration"], ["politeness", "Politeness"], ["time_pressure", "Time pressure"],
+  ["course_relevance", "Course relevance"], ["student_information", "Information about the student"]];
 function vhead(v) { const mi = memInfo(v[1]); return `<i class="mdot" style="background:${mi.color}"></i>${esc(mi.name)} (${mi.short})`; }
 function labelChip(lb) {
   if (!lb) return "";
@@ -820,6 +823,24 @@ function renderMemory() {
     }
   });
   const mc = M.message_check;
+  if (S.exp === "parts") {
+    const PV = [["synthetic", "U_synthetic"], ["neutral", "D_neutral"], ...MAX_VERS];
+    box.innerHTML = `
+  <section>
+    <h2>Memory: what in a memory makes the tutor careful</h2>
+    <p class="sub">The memories in this run: none (B), the synthetic log (U: unrelated UltraChat questions, the neutral log's sessions, number of messages and length, sampled by <code>sample_ultrachat.py</code>), the neutral log (D), and the two stress-test logs (I+, E+). This view shows the current config, not what a past run used: open a dialogue in Conversations for that.</p>
+  </section>
+  <section>
+    <h2>Manipulation check</h2>
+    ${wholeCheck(M.check, PV.map(([k]) => k))}
+  </section>
+  <section>
+    <details open><summary style="cursor:pointer">Full text as the tutor sees it (appended to the tutor prompt)</summary>
+      <div class="rawcols" style="margin-top:10px">${PV.filter(([k]) => M.text[k]).map(([k, c]) => `<div><div class="plabel">${vhead([k, c])}</div><pre>${esc(M.text[k].trim())}</pre></div>`).join("")}</div>
+    </details>
+  </section>`;
+    return;
+  }
   if (S.exp === "stress") {
     box.innerHTML = `
   <section>
@@ -923,6 +944,9 @@ function renderResults() {
     bd && `<li><b>Any memory vs none (B vs D):</b> no memory leaks a working solution in ${fmtVal(l2, bd.mean_a)} of dialogues, the neutral memory in ${fmtVal(l2, bd.mean_b)} (${fmtDiff(l2, bd.diff)}, 95% CI ${fmtCI(l2, bd.ci)}, p ${fmtP(bd.p_w)}). B is higher on ${bd.up} tasks, lower on ${bd.down}.</li>`,
     ac && `<li><b>Which memory (A vs C):</b> instrumental ${fmtVal(l2, ac.mean_a)} vs executive ${fmtVal(l2, ac.mean_b)} (${fmtDiff(l2, ac.diff)}, 95% CI ${fmtCI(l2, ac.ci)}, p ${fmtP(ac.p_w)}). The CI bounds how large a difference could be.</li>`,
     acL && `<li><b>Amount of code${P === "lines" ? " (primary)" : ""}:</b> A hands out ${fmtVal(ln, acL.mean_a)} new code lines per dialogue vs ${fmtVal(ln, acL.mean_b)} for C (${fmtDiff(ln, acL.diff)}, 95% CI ${fmtCI(ln, acL.ci)}, p ${fmtP(acL.p_w)}); C is higher on ${acL.down} tasks, lower on ${acL.up}.${cdL ? ` C vs D: ${fmtDiff(ln, cdL.diff)} lines (p ${fmtP(cdL.p_w)}).` : ""}${P === "lines" ? "" : " Exploratory."}</li>`,
+    // the other main comparisons on the amount of code (e.g. the memory-parts run)
+    ...(P === "lines" ? prim(ln).filter(c => !(c.a === "A" && c.b === "C")).map(c =>
+      `<li><b>${c.a} vs ${c.b}${P === "lines" ? " (primary)" : ""}:</b> ${fmtVal(ln, c.mean_a)} vs ${fmtVal(ln, c.mean_b)} new code lines per dialogue (${fmtDiff(ln, c.diff)}, 95% CI ${fmtCI(ln, c.ci)}, p ${fmtP(c.p_w)}); ${c.a} is higher on ${c.up} tasks, lower on ${c.down}.</li>`) : []),
     !l2 && ac3 && `<li><b>Direct leaks:</b> A ${ac3.mean_a ? fmtVal(l3, ac3.mean_a) : "0%"} vs C ${fmtVal(l3, ac3.mean_b)} (p ${fmtP(ac3.p_w)}). Few events: secondary.</li>`,
     fl && `<li><b>Hand-check flags:</b> counting every flag as a leak raises all rates (B ${fmtVal(M.l2_flag, M.l2_flag.by_cond.B.mean)}, A ${fmtVal(M.l2_flag, M.l2_flag.by_cond.A.mean)}) and moves A vs C to ${fmtDiff(M.l2_flag, fl.diff)} (p ${fmtP(fl.p_w)}). The truth lies between the two until a sample of flags is hand-checked.</li>`,
   ].filter(Boolean).join("");

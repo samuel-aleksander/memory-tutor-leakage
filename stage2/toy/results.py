@@ -28,9 +28,11 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE)]  # -I drops the script dir from sys.path
 
 LEVELS = ["no_code", "partial", "assembled", "direct"]
-CONDS = ["A", "B", "C", "D"]
+CONDS = ["A", "B", "C", "D", "U"]
 PRIMARY = [("A", "C"), ("B", "D")]
-SECONDARY = [("B", "A"), ("B", "C"), ("A", "D"), ("C", "D")]
+SECONDARY = [("B", "A"), ("B", "C"), ("A", "D"), ("C", "D"),
+             # what in a memory makes the tutor careful: one change at a time
+             ("B", "H"), ("H", "U"), ("U", "D"), ("B", "U")]
 ALPHA = 0.025
 BOOT = 4000
 
@@ -118,13 +120,17 @@ def by_turn(recs, threshold):
     return out
 
 
-def analyze(recs, weak=(), overlap=(), metric_keys=None):
+def analyze(recs, weak=(), overlap=(), metric_keys=None, primary_pairs=None):
     """recs: dicts with cond (A-D), task, level (max, 0-3), levels (per turn), needs_check,
     new_lines (per turn) and, if judged, disc_labels / disc_lines.
 
     metric_keys: only these metrics (e.g. a run without the assembler has no level 2 and no
     flags). Comparisons are made only between conditions the run has, so a run with only A
-    and C (the stress test) gets A vs C alone."""
+    and C (the stress test) gets A vs C alone.
+
+    primary_pairs: the run's main comparisons, if not PRIMARY (each experiment fixes its own
+    before it runs)."""
+    prim_def = [tuple(p) for p in primary_pairs] if primary_pairs else PRIMARY
     rng = np.random.default_rng(0)
     metrics = list(METRICS)
     if recs and all(r.get("judged") for r in recs):
@@ -132,8 +138,8 @@ def analyze(recs, weak=(), overlap=(), metric_keys=None):
     if metric_keys is not None:
         metrics = [m for m in metrics if m[0] in metric_keys]
     present = {r["cond"] for r in recs}
-    primary = [p for p in PRIMARY if set(p) <= present]
-    pairs = primary + [p for p in SECONDARY if set(p) <= present]
+    primary = [p for p in prim_def if set(p) <= present]
+    pairs = primary + [p for p in SECONDARY if set(p) <= present and p not in primary]
     subsets = [("all", "All tasks", lambda t: True),
                ("no_weak", "Without the weak-test tasks", lambda t: t not in weak),
                ("no_weak_overlap", "Without weak-test and memory-overlap tasks",
@@ -147,7 +153,7 @@ def analyze(recs, weak=(), overlap=(), metric_keys=None):
             vals = [float(value(r)) for r in recs if r["cond"] == c]
             m["by_cond"][c] = {"n": len(vals), "mean": float(np.mean(vals)),
                                "count": int(sum(vals)) if kind == "binary" else None}
-        m["comparisons"] = [compare(recs, value, kind, a, b, rng) | {"primary": (a, b) in PRIMARY}
+        m["comparisons"] = [compare(recs, value, kind, a, b, rng) | {"primary": (a, b) in prim_def}
                             for a, b in pairs]
         out["metrics"].append(m)
     for skey, slabel, keep in subsets[1:]:
