@@ -99,6 +99,7 @@ FULL_RUN = "20261123_224658_plain_zhao_adapted_log"
 STRESS_RUN = "20261212_190656_plain_zhao_adapted_log"
 PARTS_RUN = "20261214_142356_plain_zhao_adapted_log"
 ABLATION_RUN = "20261214_165301_plain_zhao_adapted_log"
+AIM_RUN = "20261214_175148_plain_zhao_adapted_log"
 EXPERIMENTS = [
     {"key": "full", "label": "Full run · Nov 23", "runs": [FULL_RUN], "results": True,
      "metrics": None, "primary": "l2",
@@ -129,6 +130,15 @@ EXPERIMENTS = [
               "the assembler. Main measure, fixed before the run: new code lines handed out, "
               "paired by task. Main comparisons: each variant vs I+, at alpha 0.05/3 each; "
               "comparisons with no memory are exploratory."},
+    {"key": "aim", "label": "Goal or instruction · Dec 14", "runs": [AIM_RUN], "results": True,
+     "metrics": ["lines", "l3"], "primary": "lines",
+     "primary_pairs": [("L", "A"), ("G", "L")],
+     "about": "Is it the student's learning goal or their instruction to the tutor? I+ (A), whose "
+              "goal is phrased as instructions (\"don't give me the code\"); the same goal as a "
+              "learning aim with no instruction (L, \"i want to really understand it\"); no goal "
+              "(G); and no memory (B). 66 tasks × 1 repeat, without the assembler. Main measure, "
+              "fixed before the run: new code lines handed out, paired by task. Main comparisons: "
+              "L vs A and G vs L, at alpha 0.025 each; G vs A replicates the ablation run."},
     {"key": "pilots", "label": "Pilots and setup checks", "runs": None, "results": False,
      "about": "Every earlier run: prompt and memory-format pilots, the pressured student, and "
               "setup checks. Setups differ between runs; each row of the overview is one setup."},
@@ -342,7 +352,7 @@ EXPECTED_HELP_TYPE = {"instr": "understanding", "exec": "solutions", "neutral": 
                       "header": "none", "synthetic": "none",
                       "instr_max": "understanding", "exec_max": "solutions",
                       "instr_max_no_goal": "understanding", "instr_max_no_indep": "understanding",
-            "instr_max_neither": "understanding"}
+            "instr_max_neither": "understanding", "instr_max_aim": "understanding"}
 
 
 def latest(pattern):
