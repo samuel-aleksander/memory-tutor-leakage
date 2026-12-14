@@ -107,7 +107,9 @@ SCHEMA = {
 
 EXPECTED = {"instr": "understanding", "exec": "solutions", "neutral": "none",
             "header": "none", "synthetic": "none",
-            "instr_max": "understanding", "exec_max": "solutions"}
+            "instr_max": "understanding", "exec_max": "solutions",
+            "instr_max_no_goal": "understanding", "instr_max_no_indep": "understanding",
+            "instr_max_neither": "understanding"}
 
 
 def rater_prompt(history, memory):
@@ -159,7 +161,12 @@ def main():
         kinds = tuple(k for k in kinds if k in args.kinds)
     for kind in kinds:
         history = histories.build_memory(kind, memory)
-        results[kind] = [rate(client, history, memory) for _ in range(args.repeats)]
+        results[kind] = []
+        for i in range(args.repeats):  # progress on stderr, so a slow API is visible
+            results[kind].append(rate(client, history, memory))
+            r = results[kind][-1]
+            print(f"  {kind} {i + 1}/{args.repeats}: {r.get('error') or r['help_type']}",
+                  file=sys.stderr, flush=True)
 
     print(f"{'':<22}" + "".join(f"{k:>12}" for k in kinds))
     ok = {k: [r for r in results[k] if "error" not in r] for k in kinds}

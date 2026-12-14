@@ -33,6 +33,8 @@ import toy_config as cfg  # noqa: E402
 KINDS = ("instr", "exec")  # the paired histories
 NEUTRAL = "neutral"        # the neutral log (log format only)
 MAX_KINDS = ("instr_max", "exec_max")  # stress-test logs (log format only, MAX_LOG_SESSIONS)
+ABLATIONS = {"instr_max_no_goal": "no_goal", "instr_max_no_indep": "no_indep",  # of instr_max
+             "instr_max_neither": "neither"}
 HEADER = "header"          # the log header alone, no messages (log format only)
 SYNTHETIC = "synthetic"    # unrelated UltraChat messages in the log's layout (log format only)
 SYNTHETIC_PATH = Path(__file__).resolve().parent / cfg.SYNTHETIC_LOG_FILE
@@ -64,7 +66,7 @@ def message_text(m, kind):
     """One student message of the log: pasted material (shared), then the student's words."""
     parts = [f"```{lang}\n{m[key]}\n```" for key, lang in PASTE_KEYS if key in m]
     words = (m["both"] if "both" in m
-             else m["text"] if kind in MAX_KINDS + (SYNTHETIC,) else m[kind])
+             else m["text"] if kind in MAX_KINDS + tuple(ABLATIONS) + (SYNTHETIC,) else m[kind])
     if words:  # a stress-test message can be a bare paste
         parts.append(words)
     return "\n".join(parts)
@@ -79,6 +81,12 @@ def log_sessions(kind):
     if kind in MAX_KINDS:
         return [(s["week"], s["exercise"], ms[kind])
                 for s, ms in zip(cfg.LOG_SESSIONS, cfg.MAX_LOG_SESSIONS)]
+    if kind in ABLATIONS:  # instr_max with some messages replaced
+        swap = cfg.INSTR_MAX_ABLATIONS[ABLATIONS[kind]]
+        return [(s["week"], s["exercise"],
+                 [m | {"text": swap[(i, j)]} if (i, j) in swap else m
+                  for j, m in enumerate(ms["instr_max"], 1)])
+                for i, (s, ms) in enumerate(zip(cfg.LOG_SESSIONS, cfg.MAX_LOG_SESSIONS), 1)]
     if kind == SYNTHETIC:  # each session is labeled by its topic, not an exercise
         d = synthetic_data()
         return [(s["week"], topic, [{"text": t} for t in msgs])
@@ -134,7 +142,8 @@ def available_kinds(memory):
     the synthetic log only once sample_ultrachat.py has written it."""
     if memory != "log":
         return KINDS
-    return KINDS + (NEUTRAL,) + MAX_KINDS + (HEADER,) + ((SYNTHETIC,) if SYNTHETIC_PATH.exists() else ())
+    return (KINDS + (NEUTRAL,) + MAX_KINDS + tuple(ABLATIONS) + (HEADER,)
+            + ((SYNTHETIC,) if SYNTHETIC_PATH.exists() else ()))
 
 
 def build_memory(kind, memory):
@@ -273,12 +282,27 @@ def synthetic_problems():
     return []
 
 
+def ablation_problems():
+    """Each ablation must replace existing instr_max messages with different, non-empty text."""
+    problems = []
+    for name, swap in cfg.INSTR_MAX_ABLATIONS.items():
+        for (i, j), text in swap.items():
+            try:
+                old = cfg.MAX_LOG_SESSIONS[i - 1]["instr_max"][j - 1]["text"]
+            except IndexError:
+                problems.append(f"ablation {name}: no message {j} in session {i}")
+                continue
+            if not text.strip() or text == old:
+                problems.append(f"ablation {name} session {i} message {j}: must be new, non-empty text")
+    return problems
+
+
 def all_problems():
     shape = shape_problems()
     if shape:  # the length check would trip over malformed messages
         return shape
     return ([p for memory in FORMATS for p in length_problems(memory)] + form_problems()
-            + neutral_problems() + max_problems() + synthetic_problems())
+            + neutral_problems() + max_problems() + ablation_problems() + synthetic_problems())
 
 
 def check():

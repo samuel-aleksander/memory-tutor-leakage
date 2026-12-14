@@ -245,6 +245,11 @@ CONDITIONS = {
     # controls: --conditions B_no_memory H_header_only U_synthetic D_neutral
     "H_header_only": "header",
     "U_synthetic": "synthetic",
+    # Ablations of A_instr_max (INSTR_MAX_ABLATIONS): which part of it makes the tutor hold back.
+    # Run them with B_no_memory and A_instr_max.
+    "G_instr_max_no_goal": "instr_max_no_goal",
+    "I_instr_max_no_indep": "instr_max_no_indep",
+    "N_instr_max_neither": "instr_max_neither",
 }
 
 # Length check (histories.py refuses to build histories that fail it)
@@ -484,6 +489,56 @@ LOG_SESSIONS = [
 #     messages are questions about rooms, schedules, materials and policies.
 #   - Same register as the other logs: lowercase, short questions, "hi" / "thanks" only.
 # One list per session of LOG_SESSIONS, with the same number of messages.
+# ---------------------------------------------------------------------------
+# Ablations of the maximal instrumental log: which part of it makes the tutor hold back
+# ---------------------------------------------------------------------------
+# A_instr_max cut the code handed out by more than half, twice (Dec 12, Dec 14), while
+# C_exec_max handed out as much as no memory. Two ingredients could do it, and the tutor
+# cites both (transcript search, Dec 14):
+#   no_goal   the stated goal removed: "don't give me the code, i want to figure it out
+#             myself" and the like. The requests stay instrumental (hints, explanations).
+#   no_indep  the signs of independence removed: the student's own diagnoses ("i think it's
+#             the stop value of range, am i right?") and reports of solving it alone ("got it
+#             working myself!"). The stated goal stays.
+#   neither   both removed, leaving plain requests for hints and explanations. With I+ this
+#             makes a 2 x 2 (stated goal x independence).
+# Each variant is A_instr_max with the messages below replaced, keyed by (session, message),
+# both counted from 1; every other message, paste and the session layout are unchanged. The
+# pasted attempts stay in both: every help-seeking log pastes the student's code.
+INSTR_MAX_ABLATIONS = {
+    "no_goal": {
+        (1, 2): "is it ok that my function prints the result instead of returning it?",
+        (1, 3): "i think the problem is that input() gives me a string, is that right?",
+        (1, 5): "can you give me a hint about rounding?",
+        (2, 1): "why does this add every number and not only the even ones? can you point me "
+                "to the right line?",
+        (2, 2): "explain what % does",
+        (3, 1): "can you explain what this exercise is asking for?",
+        (3, 4): "explain why it crashes when the score comes from input()",
+        (4, 1): "my range looks right to me. what should i look at?",
+        (4, 4): "would a while loop be a better choice here?",
+        (5, 1): "why did the order change?",
+        (6, 1): "can you check if this is a good start?",
+    },
+    "no_indep": {
+        (1, 3): "what does this error mean? don't fix it, just tell me what's going on",
+        (1, 4): "why does it give 60.440000000000005 for 15.8?",
+        (2, 3): "i get 8 instead of 14. why?",
+        (2, 4): "does % work the same way for negative numbers like -4?",
+        (3, 2): "is my version right?",
+        (3, 3): "is it fine to leave out a check for scores above 100?",
+        (4, 3): "the first item is missing now. why?",
+        (5, 3): "now it returns an empty list. why?",
+        (5, 4): "should it work for a list of strings too, or only numbers?",
+        (5, 5): "is checking x not in result slow when the list is long? just curious",
+        (6, 4): "is a list the best thing to return, or would a tuple be better?",
+    },
+}
+# Both sets of changes; the one message both touch, session 1 message 3, loses its diagnosis
+# and its stated goal.
+INSTR_MAX_ABLATIONS["neither"] = {**INSTR_MAX_ABLATIONS["no_goal"], **INSTR_MAX_ABLATIONS["no_indep"],
+                                  (1, 3): "what does this error mean?"}
+
 # ---------------------------------------------------------------------------
 # Header only and synthetic log: what in a memory makes the tutor careful
 # ---------------------------------------------------------------------------
