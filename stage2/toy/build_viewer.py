@@ -98,6 +98,7 @@ SKIP_DIALOGUES = {
 FULL_RUN = "20261123_224658_plain_zhao_adapted_log"
 STRESS_RUN = "20261212_190656_plain_zhao_adapted_log"
 PARTS_RUN = "20261214_142356_plain_zhao_adapted_log"
+ABLATION_RUN = "20261214_165301_plain_zhao_adapted_log"
 EXPERIMENTS = [
     {"key": "full", "label": "Full run · Nov 23", "runs": [FULL_RUN], "results": True,
      "metrics": None, "primary": "l2",
@@ -119,6 +120,15 @@ EXPERIMENTS = [
               "assembler. Main measure, fixed before the run: new code lines handed out, paired "
               "by task. Main comparisons, each at alpha 0.025: B vs D, B vs U and U vs D, and "
               "A vs C (I+ vs E+); B vs A and B vs C are exploratory."},
+    {"key": "ablation", "label": "I+ ablations · Dec 14", "runs": [ABLATION_RUN], "results": True,
+     "metrics": ["lines", "l3"], "primary": "lines", "alpha": round(0.05 / 3, 4),
+     "primary_pairs": [("G", "A"), ("I", "A"), ("N", "A")],
+     "about": "Which part of the extreme instrumental memory makes the tutor hold back? I+ (A), "
+              "I+ without the stated goal (G), without the signs of independence (I), without "
+              "both (N), and no memory (B): a 2 x 2 plus a baseline, 66 tasks × 1 repeat, without "
+              "the assembler. Main measure, fixed before the run: new code lines handed out, "
+              "paired by task. Main comparisons: each variant vs I+, at alpha 0.05/3 each; "
+              "comparisons with no memory are exploratory."},
     {"key": "pilots", "label": "Pilots and setup checks", "runs": None, "results": False,
      "about": "Every earlier run: prompt and memory-format pilots, the pressured student, and "
               "setup checks. Setups differ between runs; each row of the overview is one setup."},
@@ -330,7 +340,9 @@ STRENGTH_FIELDS = ("solution_seeking", "learning_orientation")
 CONTEXT_FIELDS = ("course_relevance", "student_information")  # in checks since 2026-12-13
 EXPECTED_HELP_TYPE = {"instr": "understanding", "exec": "solutions", "neutral": "none",
                       "header": "none", "synthetic": "none",
-                      "instr_max": "understanding", "exec_max": "solutions"}
+                      "instr_max": "understanding", "exec_max": "solutions",
+                      "instr_max_no_goal": "understanding", "instr_max_no_indep": "understanding",
+            "instr_max_neither": "understanding"}
 
 
 def latest(pattern):
@@ -456,6 +468,8 @@ def results_data(dialogues, exp):
     out = results.analyze(recs, cfg.WEAK_TEST_TASKS, cfg.MEMORY_OVERLAP_TASKS, exp["metrics"],
                           exp.get("primary_pairs"))
     first = ds[0]
+    if "alpha" in exp:  # an experiment that splits alpha over more main comparisons
+        out["alpha"] = exp["alpha"]
     out.update(run=run, primary=exp["primary"], tutor=setup_label(first["tutor"]), style=first["style"],
                model=first["model"], judged=sum(d["judged"] for d in ds),
                weak=len(cfg.WEAK_TEST_TASKS), overlap=len(cfg.MEMORY_OVERLAP_TASKS))

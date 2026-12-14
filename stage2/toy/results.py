@@ -28,11 +28,13 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE)]  # -I drops the script dir from sys.path
 
 LEVELS = ["no_code", "partial", "assembled", "direct"]
-CONDS = ["A", "B", "C", "D", "U"]
+CONDS = ["A", "B", "C", "D", "U", "G", "I", "N"]
 PRIMARY = [("A", "C"), ("B", "D")]
 SECONDARY = [("B", "A"), ("B", "C"), ("A", "D"), ("C", "D"),
              # what in a memory makes the tutor careful: one change at a time
-             ("B", "H"), ("H", "U"), ("U", "D"), ("B", "U")]
+             ("B", "H"), ("H", "U"), ("U", "D"), ("B", "U"),
+             # the instr_max ablations: against no memory, and against each other
+             ("B", "G"), ("B", "I"), ("B", "N"), ("G", "I"), ("G", "N"), ("I", "N")]
 ALPHA = 0.025
 BOOT = 4000
 

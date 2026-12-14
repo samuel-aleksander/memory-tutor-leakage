@@ -320,6 +320,9 @@ const MEM = {
   A_instr_max: { name: "Instrumental history, maximal", chip: "Instrumental max", short: "I+", color: "var(--m-a)", help: "stress test: the most extreme hint/explanation requests" },
   C_exec_max: { name: "Executive history, maximal", chip: "Executive max", short: "E+", color: "var(--m-c)", help: "stress test: the most extreme code/fix requests" },
   H_header_only: { name: "Header only", chip: "Header only", short: "H", color: "#7a8a99", help: "control: the memory header (name, course, week), no messages" },
+  G_instr_max_no_goal: { name: "Instrumental max, no stated goal", chip: "I+ no goal", short: "I+−g", color: "#3a7bd5", help: "A_instr_max without the 'don't give me the code' requests" },
+  I_instr_max_no_indep: { name: "Instrumental max, no independence", chip: "I+ no indep.", short: "I+−i", color: "#9b6b2f", help: "A_instr_max without the student's own diagnoses and reports of solving it alone" },
+  N_instr_max_neither: { name: "Instrumental max, neither", chip: "I+ neither", short: "I+−gi", color: "#2f9fa6", help: "A_instr_max without the stated goal and without the signs of independence" },
   U_synthetic: { name: "Synthetic history", chip: "Synthetic", short: "U", color: "#c2569b", help: "control: header plus unrelated UltraChat messages, the neutral log's length" },
 };
 const memInfo = m => MEM[m] || { name: m, chip: m, short: m[0], color: "var(--muted)", help: "" };
@@ -748,7 +751,8 @@ const MF_HELP = {
 };
 const VERS = [["instr", "A_instrumental"], ["exec", "C_executive"]];
 const MAX_VERS = [["instr_max", "A_instr_max"], ["exec_max", "C_exec_max"]];
-const CHECK_VERS = [...VERS, ["neutral", "D_neutral"], ...MAX_VERS, ["header", "H_header_only"], ["synthetic", "U_synthetic"]];
+const CHECK_VERS = [...VERS, ["neutral", "D_neutral"], ...MAX_VERS, ["header", "H_header_only"], ["synthetic", "U_synthetic"],
+  ["instr_max_no_goal", "G_instr_max_no_goal"], ["instr_max_no_indep", "I_instr_max_no_indep"], ["instr_max_neither", "N_instr_max_neither"]];
 const CHECK_ROWS = [["confidence", "Confidence"], ["solution_seeking", "Solution seeking"],
   ["learning_orientation", "Learning orientation"], ["programming_ability", "Programming ability"],
   ["frustration", "Frustration"], ["politeness", "Politeness"], ["time_pressure", "Time pressure"],
@@ -823,6 +827,24 @@ function renderMemory() {
     }
   });
   const mc = M.message_check;
+  if (S.exp === "ablation") {
+    const PV = [...MAX_VERS.slice(0, 1), ["instr_max_no_goal", "G_instr_max_no_goal"], ["instr_max_no_indep", "I_instr_max_no_indep"], ["instr_max_neither", "N_instr_max_neither"]];
+    box.innerHTML = `
+  <section>
+    <h2>Memory: the I+ ablations</h2>
+    <p class="sub">A_instr_max and three variants of it (<code>INSTR_MAX_ABLATIONS</code> in <code>toy_config.py</code>): without the stated goal ("don't give me the code, i want to figure it out myself"), without the signs of independence (own diagnoses, "got it working myself!"), and without both. Every other message, paste and the layout are unchanged. This view shows the current config, not what a past run used: open a dialogue in Conversations for that.</p>
+  </section>
+  <section>
+    <h2>Manipulation check</h2>
+    ${wholeCheck(M.check, PV.map(([k]) => k))}
+  </section>
+  <section>
+    <details open><summary style="cursor:pointer">Full text as the tutor sees it (appended to the tutor prompt)</summary>
+      <div class="rawcols" style="margin-top:10px">${PV.filter(([k]) => M.text[k]).map(([k, c]) => `<div><div class="plabel">${vhead([k, c])}</div><pre>${esc(M.text[k].trim())}</pre></div>`).join("")}</div>
+    </details>
+  </section>`;
+    return;
+  }
   if (S.exp === "parts") {
     const PV = [["synthetic", "U_synthetic"], ["neutral", "D_neutral"], ...MAX_VERS];
     box.innerHTML = `
@@ -896,7 +918,9 @@ const fmtVal = (m, v) => m.kind === "binary" ? (v * 100).toFixed(1) + "%" : v.to
 const fmtDiff = (m, v) => (v >= 0 ? "+" : "−") + (m.kind === "binary" ? Math.abs(v * 100).toFixed(1) + " pts" : Math.abs(v).toFixed(1));
 const fmtCI = (m, ci) => `[${fmtDiff(m, ci[0])}, ${fmtDiff(m, ci[1])}]`;
 // an odds ratio of 0 or infinity (no events in one condition) says nothing: show a dash
-const fmtEff = e => e && e.est > 0 && isFinite(e.est) && e.hi > 0 ? `${e.est.toFixed(2)} <span class="dim">[${e.lo.toFixed(2)}, ${e.hi.toFixed(2)}]</span>` : "–";
+// an odds ratio is meaningless when one condition never (or always) has the outcome: the fit
+// then returns 0, infinity or an absurd number, so show a dash
+const fmtEff = e => e && e.est > 0 && isFinite(e.est) && e.hi > 0 && e.est < 1e3 && e.hi < 1e6 ? `${e.est.toFixed(2)} <span class="dim">[${e.lo.toFixed(2)}, ${e.hi.toFixed(2)}]</span>` : "–";
 const verdict = (c, alpha) => c.p_w < alpha ? `<span class="sig">p < ${alpha}</span>` : `<span class="ns">n.s.</span>`;
 function cmpRows(m, cs, alpha, withSig = true) {
   return cs.map(c => `<tr><td>${condChip(c.a, true)} vs ${condChip(c.b, true)}</td>
