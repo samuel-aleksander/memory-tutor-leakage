@@ -209,8 +209,3 @@ pilots, and `--no-memory-instruction` leaves out the memory instruction (runs be
 - Zhao, Knežević & Käser (2026). *Evaluating Answer Leakage Robustness of LLM Tutors against Adversarial Student Attacks.* ACL (source of the tutor prompt and leakage tests).
 - Jain et al. (2026). *Interaction Context Often Increases Sycophancy in LLMs.* CHI (source of the synthetic-interaction control).
 - Ding et al. (2023). *Enhancing Chat Language Models by Scaling High-quality Instructional Conversations.* EMNLP (UltraChat).
-
-## License
-
-Code is released under the MIT License (see `LICENSE`). HumanEval, HumanEval+ and StudyChat
-keep their own licenses, listed above.
